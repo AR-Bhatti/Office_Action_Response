@@ -1,0 +1,14 @@
+I need to create a website that will walk the user step by step through the drafting of a patent claim based on a set of inputs. The first step is a page where they can upload different files (e.g. PDF's, Word Documents, Powerpoints, etc.) and select which ones will be used for inputs for the claim drafting. They should also be able to add and delete files here.
+
+When they press continue, it will call GPT or Gemini to analyze the documents (if the selected documents has changed), run a prompt, and then generate the following fields:
+- Invention summary
+- Existing problem that the invention solves
+- A list of the core inventive concepts
+
+All of those fields should be presented to the user next page and be editable. The edits need to persist if I refresh the page or go back to this page. They should be able to add, edit, and delete core inventive concepts too. On this page, the user should be able to select whether or not they want a prior art search.
+
+If they select a prior art search, then Gemini or GPT will need to be called to run a prior art search. On the prior art page (which is skipped if prior art is not selected), there should be able to see a table showing which references are taught and how explicitly each is taught by each reference (see the image attached for reference). The user should be able to upload a new reference (a file, patent number, or article link). They should also be able to select (and unselect) via a star on the side what references are "primary references".
+
+Then, when they press continue, many prompts from Gemini and GPT will run. On the next page, the user will be presented with a list of the core concepts with some selected. The user can then select which core concepts they want to draft the claim around. On this page, there should be an option for the user to select how broad they want the claim to be (Low, Medium, High) and an explanation for why we recommend a specific subset of the core concepts.
+
+Then, when continue is pressed, the user will get a page that will have an independent claim drafted, which the user can edit.
