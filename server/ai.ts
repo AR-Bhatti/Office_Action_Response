@@ -5,6 +5,19 @@ export const openai = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
 });
 
+export const gemini = new OpenAI({
+  apiKey: process.env.AI_INTEGRATIONS_GEMINI_API_KEY || "dummy",
+  baseURL: process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
+});
+
+// Helper to get client based on preference (can be extended to user setting)
+function getClient() {
+  if (process.env.AI_INTEGRATIONS_GEMINI_API_KEY && process.env.AI_INTEGRATIONS_GEMINI_BASE_URL) {
+    return { client: gemini, model: "gemini-3-pro-preview" };
+  }
+  return { client: openai, model: "gpt-5.2" };
+}
+
 interface AnalysisResult {
   summary: string;
   problem: string;
@@ -12,8 +25,9 @@ interface AnalysisResult {
 }
 
 export async function analyzeDocuments(documentContent: string): Promise<AnalysisResult> {
-  const response = await openai.chat.completions.create({
-    model: "gpt-5.2",
+  const { client, model } = getClient();
+  const response = await client.chat.completions.create({
+    model,
     max_completion_tokens: 4096,
     messages: [
       {
@@ -60,8 +74,9 @@ interface PriorArtSearchResult {
 }
 
 export async function searchPriorArt(summary: string, concepts: string[]): Promise<PriorArtSearchResult> {
-  const response = await openai.chat.completions.create({
-    model: "gpt-5.2",
+  const { client, model } = getClient();
+  const response = await client.chat.completions.create({
+    model,
     max_completion_tokens: 4096,
     messages: [
       {
@@ -116,8 +131,9 @@ export async function analyzeReferenceAgainstConcepts(
   reference: { title: string; description?: string },
   concepts: { id: number; title: string }[]
 ): Promise<MatrixAnalysisResult> {
-  const response = await openai.chat.completions.create({
-    model: "gpt-5.2",
+  const { client, model } = getClient();
+  const response = await client.chat.completions.create({
+    model,
     max_completion_tokens: 2048,
     messages: [
       {
@@ -173,8 +189,9 @@ export async function generateIndependentClaim(
     narrow: "Write a narrow claim with specific limitations. Include detailed technical features to ensure defensibility against prior art."
   };
 
-  const response = await openai.chat.completions.create({
-    model: "gpt-5.2",
+  const { client, model } = getClient();
+  const response = await client.chat.completions.create({
+    model,
     max_completion_tokens: 4096,
     messages: [
       {
