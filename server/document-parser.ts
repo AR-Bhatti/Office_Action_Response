@@ -111,20 +111,17 @@ async function parsePdfWithOfficeParser(filePath: string): Promise<ParseResult> 
 }
 
 async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult> {
-  // Try pdf-parse first
+  // Try pdf-parse first (v1.x API - simple function)
   try {
-    const pdfParseModule = await import("pdf-parse");
-    const pdfParse = pdfParseModule.default || pdfParseModule;
+    // pdf-parse v1.x exports a function directly
+    const pdfParse = require("pdf-parse");
+    const data = await pdfParse(buffer);
     
-    if (typeof pdfParse === 'function') {
-      const data = await pdfParse(buffer);
-      
-      if (data.text && data.text.trim().length > 50) {
-        return {
-          content: data.text,
-          success: true
-        };
-      }
+    if (data.text && data.text.trim().length > 20) {
+      return {
+        content: data.text,
+        success: true
+      };
     }
   } catch (error) {
     console.error("pdf-parse error, trying fallback:", error);
@@ -133,7 +130,7 @@ async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult>
   // Fallback to officeparser if we have the file path
   if (filePath) {
     const officeResult = await parsePdfWithOfficeParser(filePath);
-    if (officeResult.success && officeResult.content.trim().length > 50) {
+    if (officeResult.success && officeResult.content.trim().length > 20) {
       return officeResult;
     }
   }
