@@ -208,6 +208,7 @@ export async function registerRoutes(
   app.post("/api/projects/:id/analyze", async (req: Request, res: Response) => {
     try {
       const projectId = parseInt(req.params.id);
+      const project = await storage.getProject(projectId);
       const files = await storage.getFilesByProject(projectId);
       const selectedFiles = files.filter(f => f.selected);
       
@@ -241,7 +242,7 @@ export async function registerRoutes(
       }
 
       // Call AI to analyze
-      const analysis = await analyzeDocuments(documentContent);
+      const analysis = await analyzeDocuments(documentContent, project?.preferredModel || undefined);
 
       // Store analysis
       const existingAnalysis = await storage.getAnalysisByProject(projectId);
@@ -364,9 +365,11 @@ export async function registerRoutes(
         return res.status(400).json({ error: "No analysis found" });
       }
 
+      const project = await storage.getProject(projectId);
       const result = await searchPriorArt(
         analysis.summary,
-        concepts.map(c => c.title)
+        concepts.map(c => c.title),
+        project?.preferredModel || undefined
       );
 
       // Create references
@@ -383,7 +386,8 @@ export async function registerRoutes(
         // Analyze reference against concepts
         const matrixResult = await analyzeReferenceAgainstConcepts(
           { title: ref.title, description: ref.description },
-          concepts.map(c => ({ id: c.id, title: c.title }))
+          concepts.map(c => ({ id: c.id, title: c.title })),
+          project?.preferredModel || undefined
         );
 
         // Store matrix entries
@@ -436,11 +440,13 @@ export async function registerRoutes(
       });
 
       // Analyze against concepts
+      const project = await storage.getProject(projectId);
       const concepts = await storage.getConceptsByProject(projectId);
       if (concepts.length > 0) {
         const matrixResult = await analyzeReferenceAgainstConcepts(
-          { title: req.body.title, description: req.body.description },
-          concepts.map(c => ({ id: c.id, title: c.title }))
+          { title: validationResult.data.title, description: validationResult.data.description },
+          concepts.map(c => ({ id: c.id, title: c.title })),
+          project?.preferredModel || undefined
         );
 
         for (const entry of matrixResult.entries) {
@@ -512,7 +518,8 @@ export async function registerRoutes(
         analysis.summary,
         analysis.problem,
         selectedConcepts.map(c => ({ title: c.title, description: c.description || undefined })),
-        project?.claimBreadth || "medium"
+        project?.claimBreadth || "medium",
+        project?.preferredModel || undefined
       );
 
       // Create or update claim

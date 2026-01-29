@@ -10,11 +10,16 @@ export const gemini = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
 });
 
-// Helper to get client based on preference (can be extended to user setting)
-function getClient() {
-  if (process.env.AI_INTEGRATIONS_GEMINI_API_KEY && process.env.AI_INTEGRATIONS_GEMINI_BASE_URL) {
+// Helper to get client based on preference
+export function getAIClient(preferredModel?: string) {
+  // Always check if Gemini is available via env vars
+  const isGeminiAvailable = !!(process.env.AI_INTEGRATIONS_GEMINI_API_KEY && process.env.AI_INTEGRATIONS_GEMINI_BASE_URL);
+  
+  if (preferredModel === "gemini" && isGeminiAvailable) {
     return { client: gemini, model: "gemini-3-pro-preview" };
   }
+  
+  // Default to OpenAI
   return { client: openai, model: "gpt-5.2" };
 }
 
@@ -24,8 +29,8 @@ interface AnalysisResult {
   concepts: { title: string; description?: string }[];
 }
 
-export async function analyzeDocuments(documentContent: string): Promise<AnalysisResult> {
-  const { client, model } = getClient();
+export async function analyzeDocuments(documentContent: string, preferredModel?: string): Promise<AnalysisResult> {
+  const { client, model } = getAIClient(preferredModel);
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,
@@ -73,8 +78,8 @@ interface PriorArtSearchResult {
   }[];
 }
 
-export async function searchPriorArt(summary: string, concepts: string[]): Promise<PriorArtSearchResult> {
-  const { client, model } = getClient();
+export async function searchPriorArt(summary: string, concepts: string[], preferredModel?: string): Promise<PriorArtSearchResult> {
+  const { client, model } = getAIClient(preferredModel);
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,
@@ -129,9 +134,10 @@ interface MatrixAnalysisResult {
 
 export async function analyzeReferenceAgainstConcepts(
   reference: { title: string; description?: string },
-  concepts: { id: number; title: string }[]
+  concepts: { id: number; title: string }[],
+  preferredModel?: string
 ): Promise<MatrixAnalysisResult> {
-  const { client, model } = getClient();
+  const { client, model } = getAIClient(preferredModel);
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 2048,
@@ -181,7 +187,8 @@ export async function generateIndependentClaim(
   summary: string,
   problem: string,
   concepts: { title: string; description?: string }[],
-  breadth: string
+  breadth: string,
+  preferredModel?: string
 ): Promise<ClaimGenerationResult> {
   const breadthInstructions = {
     broad: "Write a broad claim with minimal limitations. Focus on the essential elements that define the invention at its highest level of abstraction.",
@@ -189,7 +196,7 @@ export async function generateIndependentClaim(
     narrow: "Write a narrow claim with specific limitations. Include detailed technical features to ensure defensibility against prior art."
   };
 
-  const { client, model } = getClient();
+  const { client, model } = getAIClient(preferredModel);
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,

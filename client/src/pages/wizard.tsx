@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles, BrainCircuit } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { WizardSteps } from "@/components/wizard-steps";
 import { FileUpload } from "@/components/file-upload";
@@ -297,11 +298,31 @@ export default function WizardPage({ projectId }: { projectId: number }) {
         {/* Step 2: Analysis Results */}
         {currentStep === 2 && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold">Invention Analysis</h2>
-              <p className="text-muted-foreground mt-1">
-                Review and edit the AI-generated analysis. Your changes will be saved automatically.
-              </p>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold">Invention Analysis</h2>
+                <p className="text-muted-foreground mt-1">
+                  Review and edit the AI-generated analysis. Your changes will be saved automatically.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 min-w-[200px]">
+                <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                  <BrainCircuit className="w-3 h-3" />
+                  AI Model Preference
+                </Label>
+                <Select
+                  value={data.project.preferredModel || "openai"}
+                  onValueChange={(v) => updateProject.mutate({ preferredModel: v })}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select AI Model" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="openai">OpenAI GPT-5.2</SelectItem>
+                    <SelectItem value="gemini">Google Gemini 3.0</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="grid gap-6">
