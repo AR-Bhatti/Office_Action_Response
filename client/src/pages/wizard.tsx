@@ -327,18 +327,18 @@ export default function WizardPage({ projectId }: { projectId: number }) {
 
             <div className="grid gap-6">
               <EditableField
-                label="Invention Summary"
+                label="State of the Art (Foundational Basis)"
                 value={data.analysis?.summary || ""}
                 onSave={(v) => handleUpdateAnalysis("summary", v)}
-                placeholder="A summary of your invention..."
+                placeholder="The technical foundation or conventional system that this invention builds upon..."
                 testId="field-summary"
               />
 
               <EditableField
-                label="Problem Being Solved"
+                label="Existing Problem / Shortcoming"
                 value={data.analysis?.problem || ""}
                 onSave={(v) => handleUpdateAnalysis("problem", v)}
-                placeholder="The problem this invention solves..."
+                placeholder="The primary problem, limitation, or inefficiency of the state of the art that this invention addresses..."
                 testId="field-problem"
               />
 

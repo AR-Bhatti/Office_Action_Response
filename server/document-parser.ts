@@ -35,7 +35,7 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
     
     // PDF files
     if (mimeType === "application/pdf" || filePath.toLowerCase().endsWith(".pdf")) {
-      return await parsePdf(fileBuffer);
+      return await parsePdf(fileBuffer, filePath);
     }
     
     // Word documents (.docx)
@@ -95,31 +95,62 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
   }
 }
 
-async function parsePdf(buffer: Buffer): Promise<ParseResult> {
+async function parsePdfWithOfficeParser(filePath: string): Promise<ParseResult> {
   try {
-    const parse = await loadPdfParse();
-    const data = await parse(buffer);
+    const text = await officeparser.parseOfficeAsync(filePath);
     
-    if (!data.text || data.text.trim().length === 0) {
+    if (!text || text.trim().length === 0) {
       return {
         content: "",
         success: false,
-        error: "PDF appears to be image-based or empty. Please provide a text-based PDF."
+        error: "PDF appears to be image-based or empty."
       };
     }
     
     return {
-      content: data.text,
+      content: text,
       success: true
     };
   } catch (error) {
-    console.error("PDF parsing error:", error);
+    console.error("OfficeParser PDF error:", error);
     return {
       content: "",
       success: false,
-      error: "Failed to parse PDF. The file may be corrupted or password-protected."
+      error: "OfficeParser failed"
     };
   }
+}
+
+async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult> {
+  // Try pdf-parse first
+  try {
+    const parse = await loadPdfParse();
+    const data = await parse(buffer);
+    
+    if (data.text && data.text.trim().length > 50) {
+      return {
+        content: data.text,
+        success: true
+      };
+    }
+  } catch (error) {
+    console.error("pdf-parse error, trying fallback:", error);
+  }
+  
+  // Fallback to officeparser if we have the file path
+  if (filePath) {
+    const officeResult = await parsePdfWithOfficeParser(filePath);
+    if (officeResult.success && officeResult.content.trim().length > 50) {
+      return officeResult;
+    }
+  }
+  
+  // Both methods failed
+  return {
+    content: "",
+    success: false,
+    error: "Failed to extract text from PDF. The file may be image-based, corrupted, or password-protected. Try converting to a text-based PDF or uploading a Word document."
+  };
 }
 
 async function parseDocx(buffer: Buffer): Promise<ParseResult> {

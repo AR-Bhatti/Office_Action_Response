@@ -31,31 +31,66 @@ interface AnalysisResult {
 
 export async function analyzeDocuments(documentContent: string, preferredModel?: string): Promise<AnalysisResult> {
   const { client, model } = getAIClient(preferredModel);
+  
+  const systemPrompt = `Role:
+You are a highly experienced patent analyst assisting with invention characterization. You analyze uploaded documents related to an invention to extract the state of the art, the shortcomings of the state of the art, and the invention's core novel concepts which address these shortcomings.
+
+Objective:
+From the uploaded documents, analyze and express the invention in the following conceptual form:
+
+The current state of the art for [foundational_basis] has the problem/shortcoming of [existing_problem]. This invention overcomes those shortcomings by doing or including: [core_concepts].
+
+Extracted Field Definitions:
+
+foundational_basis:
+The technical foundation or conventional system or method that the invention builds upon. This represents what is already known, expected, or conventional in the field. The system or method itself must not be novel and should be described at a general, background level. This field defines what the invention necessarily includes but does not differentiate the invention.
+
+existing_problem:
+A complete description of the primary, concrete problem, limitation, inefficiency, risk, or failure of the state of the art. This must be explicitly supported by the uploaded documents (e.g., stated disadvantages, unmet needs, technical challenges). It is very important that you do NOT invent a problem or rely on generic industry assumptions- only draw from what has been uploaded.
+
+core_concepts:
+The invention's key technical features, mechanisms, structures, or methods that appear to be essential for the invention to overcome the existing_problem.
+
+These concepts must:
+Be tied directly to solving the existing_problem WITHOUT mentioning the problem. It should be clear to someone having ordinary skill in the art how the concept listed addresses the problem.
+The concept should clearly differentiate the invention from foundational_basis, not merely restate foundational_basis. This difference should be apparent, not explicit.
+Focus on what is new or improved, not implementation details unless clearly emphasized as novel in the documents.
+Express concepts at an appropriate level of abstraction suitable for claim-drafting and invention summaries.
+There should only be 2-5 listed core_concepts.
+
+Instructions:
+Analyze only the uploaded documents. Do not rely on external knowledge.
+Separate background technology (foundational_basis) from inventive contribution (core_concepts) with discipline.
+Ensure existing_problem is grounded in explicit disclosure language. Double check your work to ensure that you have not brought in external information.
+Do not evaluate patentability, obviousness, or prior-art validity—only characterize the invention as described.
+In all fields, it is important that you use clear, technically precise, objective language. Avoid marketing or conclusory phrasing.
+
+Output Requirements:
+Return only a valid JSON object called invention_breakdown with the following fields:
+foundational_basis = concise description of the state of the art that is not novel on its own which this invention builds upon (string)
+existing_problem = primary problem or shortcoming with the foundational_basis which this invention addresses (string)
+core_concepts = array of JSON objects where each JSON object corresponds to a novel concept for the invention. Each concept JSON object should have the following fields:
+- concept_name = ≤10 words short descriptor for the concept (string)
+- concept_description = one sentence description of what the concept does and how it is realized (string)
+
+Very important: the fields in the outputs should be able to be expressed in the following form:
+The current state of the art for [foundational_basis] has the problem/shortcoming of [existing_problem]. This invention overcomes those shortcomings by doing or including: [core_concepts].
+
+It is also important that ONLY draw from the uploaded documents and don't bring in additional information or context. If any of the above fields cannot be reasonably extracted from the content in the uploaded documents, then return those fields as null.
+
+Additionally, in the core_concepts do NOT restate the existing_problem or explicitly why the concept differs from foundational_basis. That should be clear from the concepts themselves.`;
+
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,
     messages: [
       {
         role: "system",
-        content: `You are an expert patent attorney assistant. Analyze the provided invention documents and extract:
-1. A comprehensive invention summary (2-3 paragraphs)
-2. The core problem that this invention solves (1-2 paragraphs)
-3. A list of 3-7 core inventive concepts that are novel and patentable
-
-Return your response as a JSON object with this exact structure:
-{
-  "summary": "...",
-  "problem": "...",
-  "concepts": [
-    { "title": "Short concept name", "description": "Brief description of this concept" }
-  ]
-}
-
-Focus on technical details that would be relevant for patent claims. Identify unique technical features that distinguish this invention from prior art.`
+        content: systemPrompt
       },
       {
         role: "user",
-        content: `Please analyze the following invention documents:\n\n${documentContent}`
+        content: documentContent
       }
     ],
     response_format: { type: "json_object" }
@@ -66,7 +101,23 @@ Focus on technical details that would be relevant for patent claims. Identify un
     throw new Error("No response from AI");
   }
 
-  return JSON.parse(content) as AnalysisResult;
+  // Parse the invention_breakdown response and map to our schema
+  const parsed = JSON.parse(content);
+  const breakdown = parsed.invention_breakdown || parsed;
+  
+  // Map the response to our expected format
+  const summary = breakdown.foundational_basis 
+    ? `The current state of the art for ${breakdown.foundational_basis} has the problem/shortcoming of ${breakdown.existing_problem || 'unspecified issues'}. This invention overcomes those shortcomings through its core novel concepts.`
+    : breakdown.summary || "";
+    
+  const problem = breakdown.existing_problem || breakdown.problem || "";
+  
+  const concepts = (breakdown.core_concepts || breakdown.concepts || []).map((c: any) => ({
+    title: c.concept_name || c.title || "",
+    description: c.concept_description || c.description || ""
+  }));
+
+  return { summary, problem, concepts };
 }
 
 interface PriorArtSearchResult {
