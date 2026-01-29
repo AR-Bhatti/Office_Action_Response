@@ -1,0 +1,492 @@
+import { useState, useEffect, useCallback } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { WizardSteps } from "@/components/wizard-steps";
+import { FileUpload } from "@/components/file-upload";
+import { EditableField } from "@/components/editable-field";
+import { ConceptList } from "@/components/concept-list";
+import { PriorArtMatrix } from "@/components/prior-art-matrix";
+import { ClaimBreadthSelector } from "@/components/claim-breadth-selector";
+import { ClaimEditor } from "@/components/claim-editor";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { Project, File, InventionAnalysis, Concept, PriorArtReference, PriorArtMatrix as PriorArtMatrixType, ClaimDraft } from "@shared/schema";
+
+interface ProjectData {
+  project: Project;
+  files: File[];
+  analysis: InventionAnalysis | null;
+  concepts: Concept[];
+  priorArtReferences: PriorArtReference[];
+  priorArtMatrix: PriorArtMatrixType[];
+  claimDraft: ClaimDraft | null;
+}
+
+const STEPS = [
+  { id: 1, name: "Upload Documents", description: "Add invention files" },
+  { id: 2, name: "Analysis", description: "Review invention details" },
+  { id: 3, name: "Prior Art", description: "Review references" },
+  { id: 4, name: "Select Concepts", description: "Choose claim scope" },
+  { id: 5, name: "Claim Draft", description: "Review and edit" },
+];
+
+export default function WizardPage({ projectId }: { projectId: number }) {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [isUploading, setIsUploading] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isGeneratingClaim, setIsGeneratingClaim] = useState(false);
+  const [isSearchingPriorArt, setIsSearchingPriorArt] = useState(false);
+
+  const { data, isLoading, refetch } = useQuery<ProjectData>({
+    queryKey: ["/api/projects", projectId],
+  });
+
+  const currentStep = data?.project?.currentStep || 1;
+  const wantsPriorArt = data?.project?.wantsPriorArt || false;
+
+  const updateProject = useMutation({
+    mutationFn: async (updates: Partial<Project>) => {
+      return apiRequest("PATCH", `/api/projects/${projectId}`, updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", projectId] });
+    },
+  });
+
+  const handleUploadFiles = useCallback(async (files: FileList) => {
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        formData.append("files", files[i]);
+      }
+      await fetch(`/api/projects/${projectId}/files`, {
+        method: "POST",
+        body: formData,
+      });
+      await refetch();
+      toast({ title: "Files uploaded successfully" });
+    } catch (error) {
+      toast({ title: "Upload failed", description: "Please try again", variant: "destructive" });
+    } finally {
+      setIsUploading(false);
+    }
+  }, [projectId, refetch, toast]);
+
+  const handleToggleFileSelect = useCallback(async (fileId: number, selected: boolean) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/files/${fileId}`, { selected });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleDeleteFile = useCallback(async (fileId: number) => {
+    await apiRequest("DELETE", `/api/projects/${projectId}/files/${fileId}`);
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleUpdateAnalysis = useCallback(async (field: string, value: string) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/analysis`, { [field]: value });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleAddConcept = useCallback(async (title: string, description?: string) => {
+    await apiRequest("POST", `/api/projects/${projectId}/concepts`, { title, description });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleEditConcept = useCallback(async (id: number, title: string, description?: string) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/concepts/${id}`, { title, description });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleDeleteConcept = useCallback(async (id: number) => {
+    await apiRequest("DELETE", `/api/projects/${projectId}/concepts/${id}`);
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleToggleConceptSelect = useCallback(async (id: number, selected: boolean) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/concepts/${id}`, { selected });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleAddReference = useCallback(async (type: string, title: string, referenceId?: string) => {
+    await apiRequest("POST", `/api/projects/${projectId}/prior-art`, { 
+      referenceType: type, 
+      title, 
+      referenceId 
+    });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleDeleteReference = useCallback(async (id: number) => {
+    await apiRequest("DELETE", `/api/projects/${projectId}/prior-art/${id}`);
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleToggleReference = useCallback(async (id: number, selected: boolean) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/prior-art/${id}`, { selected });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleSaveClaim = useCallback(async (text: string) => {
+    await apiRequest("PATCH", `/api/projects/${projectId}/claim`, { claimText: text });
+    await refetch();
+  }, [projectId, refetch]);
+
+  const handleAnalyzeDocuments = async () => {
+    setIsAnalyzing(true);
+    try {
+      await apiRequest("POST", `/api/projects/${projectId}/analyze`);
+      await refetch();
+      await updateProject.mutateAsync({ currentStep: 2 });
+      toast({ title: "Analysis complete", description: "Your documents have been analyzed" });
+    } catch (error) {
+      toast({ title: "Analysis failed", description: "Please try again", variant: "destructive" });
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleSearchPriorArt = async () => {
+    setIsSearchingPriorArt(true);
+    try {
+      await apiRequest("POST", `/api/projects/${projectId}/prior-art/search`);
+      await refetch();
+      toast({ title: "Prior art search complete" });
+    } catch (error) {
+      toast({ title: "Search failed", description: "Please try again", variant: "destructive" });
+    } finally {
+      setIsSearchingPriorArt(false);
+    }
+  };
+
+  const handleGenerateClaim = async () => {
+    setIsGeneratingClaim(true);
+    try {
+      await apiRequest("POST", `/api/projects/${projectId}/generate-claim`);
+      await refetch();
+      toast({ title: "Claim generated", description: "Your independent claim has been drafted" });
+    } catch (error) {
+      toast({ title: "Generation failed", description: "Please try again", variant: "destructive" });
+    } finally {
+      setIsGeneratingClaim(false);
+    }
+  };
+
+  const goToStep = async (step: number) => {
+    let targetStep = step;
+    
+    // Skip prior art step if not wanted
+    if (!wantsPriorArt && step === 3) {
+      targetStep = currentStep < 3 ? 4 : 2;
+    }
+    
+    await updateProject.mutateAsync({ currentStep: targetStep });
+  };
+
+  const handleNext = async () => {
+    let nextStep = currentStep + 1;
+    
+    // Trigger analysis when moving from step 1 to 2
+    if (currentStep === 1) {
+      await handleAnalyzeDocuments();
+      return;
+    }
+    
+    // Skip prior art if not wanted
+    if (!wantsPriorArt && nextStep === 3) {
+      nextStep = 4;
+    }
+    
+    // Generate claim when moving to step 5
+    if (nextStep === 5 && !data?.claimDraft?.claimText) {
+      await handleGenerateClaim();
+    }
+    
+    await updateProject.mutateAsync({ currentStep: nextStep });
+  };
+
+  const handleBack = async () => {
+    let prevStep = currentStep - 1;
+    
+    // Skip prior art if not wanted
+    if (!wantsPriorArt && prevStep === 3) {
+      prevStep = 2;
+    }
+    
+    await updateProject.mutateAsync({ currentStep: prevStep });
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background p-6">
+        <div className="max-w-5xl mx-auto space-y-8">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-96 w-full" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Card className="p-8 text-center">
+          <h2 className="text-xl font-semibold mb-2">Project not found</h2>
+          <p className="text-muted-foreground mb-4">The project you're looking for doesn't exist.</p>
+          <Button onClick={() => setLocation("/")}>Go Home</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const displayedSteps = wantsPriorArt ? STEPS : STEPS.filter(s => s.id !== 3);
+
+  const canContinue = () => {
+    switch (currentStep) {
+      case 1:
+        return data.files.filter(f => f.selected).length > 0;
+      case 2:
+        return data.analysis?.summary && data.concepts.length > 0;
+      case 3:
+        return true;
+      case 4:
+        return data.concepts.filter(c => c.selected).length > 0;
+      default:
+        return false;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="max-w-5xl mx-auto p-6 space-y-8">
+        <WizardSteps
+          steps={displayedSteps}
+          currentStep={currentStep}
+          onStepClick={goToStep}
+          className="mb-8"
+        />
+
+        {/* Step 1: Upload Documents */}
+        {currentStep === 1 && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold">Upload Your Invention Documents</h2>
+              <p className="text-muted-foreground mt-1">
+                Upload PDFs, Word documents, PowerPoints, or other files that describe your invention.
+                Select which files should be used for the claim drafting analysis.
+              </p>
+            </div>
+
+            <FileUpload
+              files={data.files}
+              onUpload={handleUploadFiles}
+              onToggleSelect={handleToggleFileSelect}
+              onDelete={handleDeleteFile}
+              isUploading={isUploading}
+            />
+          </div>
+        )}
+
+        {/* Step 2: Analysis Results */}
+        {currentStep === 2 && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold">Invention Analysis</h2>
+              <p className="text-muted-foreground mt-1">
+                Review and edit the AI-generated analysis. Your changes will be saved automatically.
+              </p>
+            </div>
+
+            <div className="grid gap-6">
+              <EditableField
+                label="Invention Summary"
+                value={data.analysis?.summary || ""}
+                onSave={(v) => handleUpdateAnalysis("summary", v)}
+                placeholder="A summary of your invention..."
+                testId="field-summary"
+              />
+
+              <EditableField
+                label="Problem Being Solved"
+                value={data.analysis?.problem || ""}
+                onSave={(v) => handleUpdateAnalysis("problem", v)}
+                placeholder="The problem this invention solves..."
+                testId="field-problem"
+              />
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <Label className="text-sm font-medium">Core Inventive Concepts</Label>
+                </div>
+                <ConceptList
+                  concepts={data.concepts}
+                  onAdd={handleAddConcept}
+                  onEdit={handleEditConcept}
+                  onDelete={handleDeleteConcept}
+                />
+              </div>
+
+              <Card className="p-4">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-1">
+                    <Label className="font-medium">Prior Art Search</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Would you like to include a prior art search in your analysis?
+                    </p>
+                  </div>
+                  <Switch
+                    checked={wantsPriorArt}
+                    onCheckedChange={(checked) => updateProject.mutate({ wantsPriorArt: checked })}
+                    data-testid="switch-prior-art"
+                  />
+                </div>
+              </Card>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Prior Art */}
+        {currentStep === 3 && wantsPriorArt && (
+          <div className="space-y-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold">Prior Art Analysis</h2>
+                <p className="text-muted-foreground mt-1">
+                  Review which prior art references teach each of your inventive concepts.
+                  Add additional references or run an automated search.
+                </p>
+              </div>
+              <Button
+                onClick={handleSearchPriorArt}
+                disabled={isSearchingPriorArt}
+                data-testid="button-search-prior-art"
+              >
+                {isSearchingPriorArt ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4 mr-2" />
+                )}
+                AI Search
+              </Button>
+            </div>
+
+            <PriorArtMatrix
+              concepts={data.concepts}
+              references={data.priorArtReferences}
+              matrix={data.priorArtMatrix.map(m => ({
+                ...m,
+                status: m.status as "taught" | "not_taught" | "partially_taught" | "unknown"
+              }))}
+              onAddReference={handleAddReference}
+              onDeleteReference={handleDeleteReference}
+              onToggleReference={handleToggleReference}
+            />
+          </div>
+        )}
+
+        {/* Step 4: Concept Selection */}
+        {currentStep === 4 && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold">Select Core Concepts for Claim</h2>
+              <p className="text-muted-foreground mt-1">
+                Choose which inventive concepts should be included in your independent claim.
+                The selected concepts will define the scope of your patent protection.
+              </p>
+            </div>
+
+            <ClaimBreadthSelector
+              value={data.project.claimBreadth || "medium"}
+              onChange={(v) => updateProject.mutate({ claimBreadth: v })}
+              recommendation={
+                data.concepts.filter(c => c.selected).length > 3
+                  ? "Consider selecting fewer concepts for a broader claim that's easier to enforce."
+                  : data.concepts.filter(c => c.selected).length === 1
+                    ? "A single concept may result in a very broad claim. Consider adding specificity."
+                    : "Good balance of concepts for a medium-breadth claim."
+              }
+            />
+
+            <div className="space-y-3">
+              <Label className="text-sm font-medium">
+                Selected Concepts ({data.concepts.filter(c => c.selected).length} of {data.concepts.length})
+              </Label>
+              <ConceptList
+                concepts={data.concepts}
+                onAdd={handleAddConcept}
+                onEdit={handleEditConcept}
+                onDelete={handleDeleteConcept}
+                onToggleSelect={handleToggleConceptSelect}
+                showSelection
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Step 5: Claim Draft */}
+        {currentStep === 5 && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold">Independent Claim Draft</h2>
+              <p className="text-muted-foreground mt-1">
+                Review and edit your AI-generated independent claim. You can refine the language
+                or regenerate it with different parameters.
+              </p>
+            </div>
+
+            <ClaimEditor
+              claimText={data.claimDraft?.claimText || ""}
+              onSave={handleSaveClaim}
+              onRegenerate={handleGenerateClaim}
+              isRegenerating={isGeneratingClaim}
+              breadth={data.project.claimBreadth || undefined}
+              version={data.claimDraft?.version || undefined}
+            />
+          </div>
+        )}
+
+        {/* Navigation */}
+        <div className="flex items-center justify-between pt-6 border-t">
+          <Button
+            variant="outline"
+            onClick={handleBack}
+            disabled={currentStep === 1}
+            data-testid="button-back"
+          >
+            <ArrowLeft className="w-4 h-4 mr-2" />
+            Back
+          </Button>
+
+          {currentStep < 5 ? (
+            <Button
+              onClick={handleNext}
+              disabled={!canContinue() || isAnalyzing || isGeneratingClaim}
+              data-testid="button-continue"
+            >
+              {isAnalyzing || isGeneratingClaim ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : null}
+              {currentStep === 1 ? "Analyze & Continue" : "Continue"}
+              <ArrowRight className="w-4 h-4 ml-2" />
+            </Button>
+          ) : (
+            <Button
+              onClick={() => setLocation("/")}
+              data-testid="button-finish"
+            >
+              <FileText className="w-4 h-4 mr-2" />
+              Finish
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

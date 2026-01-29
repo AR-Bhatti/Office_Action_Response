@@ -1,0 +1,181 @@
+import fs from "fs/promises";
+import path from "path";
+import officeparser from "officeparser";
+
+// Dynamic imports for parsing libraries
+let pdfParse: any;
+let mammoth: any;
+
+async function loadPdfParse() {
+  if (!pdfParse) {
+    pdfParse = (await import("pdf-parse")).default;
+  }
+  return pdfParse;
+}
+
+async function loadMammoth() {
+  if (!mammoth) {
+    mammoth = await import("mammoth");
+  }
+  return mammoth;
+}
+
+export interface ParseResult {
+  content: string;
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Extract text content from various document types
+ */
+export async function parseDocument(filePath: string, mimeType: string): Promise<ParseResult> {
+  try {
+    const fileBuffer = await fs.readFile(filePath);
+    
+    // PDF files
+    if (mimeType === "application/pdf" || filePath.toLowerCase().endsWith(".pdf")) {
+      return await parsePdf(fileBuffer);
+    }
+    
+    // Word documents (.docx)
+    if (
+      mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      filePath.toLowerCase().endsWith(".docx")
+    ) {
+      return await parseDocx(fileBuffer);
+    }
+    
+    // Old Word documents (.doc) - limited support
+    if (
+      mimeType === "application/msword" ||
+      filePath.toLowerCase().endsWith(".doc")
+    ) {
+      return {
+        content: "",
+        success: false,
+        error: "Old .doc format not fully supported. Please convert to .docx for best results."
+      };
+    }
+    
+    // PowerPoint files - extract readable content
+    if (
+      mimeType === "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+      mimeType === "application/vnd.ms-powerpoint" ||
+      filePath.toLowerCase().endsWith(".pptx") ||
+      filePath.toLowerCase().endsWith(".ppt")
+    ) {
+      return await parsePowerPoint(filePath);
+    }
+    
+    // Plain text files
+    if (
+      mimeType.includes("text") ||
+      filePath.toLowerCase().endsWith(".txt") ||
+      filePath.toLowerCase().endsWith(".md") ||
+      filePath.toLowerCase().endsWith(".rtf")
+    ) {
+      const content = fileBuffer.toString("utf-8");
+      return { content, success: true };
+    }
+    
+    // Unknown file type
+    return {
+      content: `[Unsupported file type: ${path.basename(filePath)}]\nPlease upload PDF, Word (.docx), or text files for best results.`,
+      success: false,
+      error: `Unsupported file type: ${mimeType}`
+    };
+  } catch (error) {
+    console.error(`Error parsing document ${filePath}:`, error);
+    return {
+      content: "",
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown parsing error"
+    };
+  }
+}
+
+async function parsePdf(buffer: Buffer): Promise<ParseResult> {
+  try {
+    const parse = await loadPdfParse();
+    const data = await parse(buffer);
+    
+    if (!data.text || data.text.trim().length === 0) {
+      return {
+        content: "",
+        success: false,
+        error: "PDF appears to be image-based or empty. Please provide a text-based PDF."
+      };
+    }
+    
+    return {
+      content: data.text,
+      success: true
+    };
+  } catch (error) {
+    console.error("PDF parsing error:", error);
+    return {
+      content: "",
+      success: false,
+      error: "Failed to parse PDF. The file may be corrupted or password-protected."
+    };
+  }
+}
+
+async function parseDocx(buffer: Buffer): Promise<ParseResult> {
+  try {
+    const m = await loadMammoth();
+    const result = await m.extractRawText({ buffer });
+    
+    if (!result.value || result.value.trim().length === 0) {
+      return {
+        content: "",
+        success: false,
+        error: "Word document appears to be empty."
+      };
+    }
+    
+    // Log any warnings
+    if (result.messages && result.messages.length > 0) {
+      console.log("Mammoth warnings:", result.messages);
+    }
+    
+    return {
+      content: result.value,
+      success: true
+    };
+  } catch (error) {
+    console.error("DOCX parsing error:", error);
+    return {
+      content: "",
+      success: false,
+      error: "Failed to parse Word document. The file may be corrupted."
+    };
+  }
+}
+
+async function parsePowerPoint(filePath: string): Promise<ParseResult> {
+  try {
+    const text = await officeparser.parseOfficeAsync(filePath);
+    
+    if (!text || text.trim().length === 0) {
+      return {
+        content: "",
+        success: false,
+        error: "PowerPoint presentation appears to be empty or image-only."
+      };
+    }
+    
+    return {
+      content: text,
+      success: true
+    };
+  } catch (error) {
+    console.error("PowerPoint parsing error:", error);
+    return {
+      content: "",
+      success: false,
+      error: "Failed to parse PowerPoint. The file may be corrupted or in an older format."
+    };
+  }
+}
