@@ -1,24 +1,5 @@
 import fs from "fs/promises";
 import path from "path";
-import officeparser from "officeparser";
-
-// Dynamic imports for parsing libraries
-let pdfParse: any;
-let mammoth: any;
-
-async function loadPdfParse() {
-  if (!pdfParse) {
-    pdfParse = (await import("pdf-parse")).default;
-  }
-  return pdfParse;
-}
-
-async function loadMammoth() {
-  if (!mammoth) {
-    mammoth = await import("mammoth");
-  }
-  return mammoth;
-}
 
 export interface ParseResult {
   content: string;
@@ -97,7 +78,15 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
 
 async function parsePdfWithOfficeParser(filePath: string): Promise<ParseResult> {
   try {
-    const text = await officeparser.parseOfficeAsync(filePath);
+    // Dynamic import for officeparser
+    const officeparser = await import("officeparser");
+    const parseFunc = officeparser.parseOfficeAsync || officeparser.default?.parseOfficeAsync;
+    
+    if (!parseFunc) {
+      throw new Error("parseOfficeAsync not found in officeparser");
+    }
+    
+    const text = await parseFunc(filePath);
     
     if (!text || text.trim().length === 0) {
       return {
@@ -124,14 +113,18 @@ async function parsePdfWithOfficeParser(filePath: string): Promise<ParseResult> 
 async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult> {
   // Try pdf-parse first
   try {
-    const parse = await loadPdfParse();
-    const data = await parse(buffer);
+    const pdfParseModule = await import("pdf-parse");
+    const pdfParse = pdfParseModule.default || pdfParseModule;
     
-    if (data.text && data.text.trim().length > 50) {
-      return {
-        content: data.text,
-        success: true
-      };
+    if (typeof pdfParse === 'function') {
+      const data = await pdfParse(buffer);
+      
+      if (data.text && data.text.trim().length > 50) {
+        return {
+          content: data.text,
+          success: true
+        };
+      }
     }
   } catch (error) {
     console.error("pdf-parse error, trying fallback:", error);
@@ -155,8 +148,14 @@ async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult>
 
 async function parseDocx(buffer: Buffer): Promise<ParseResult> {
   try {
-    const m = await loadMammoth();
-    const result = await m.extractRawText({ buffer });
+    const mammoth = await import("mammoth");
+    const extractFunc = mammoth.extractRawText || mammoth.default?.extractRawText;
+    
+    if (!extractFunc) {
+      throw new Error("extractRawText not found in mammoth");
+    }
+    
+    const result = await extractFunc({ buffer });
     
     if (!result.value || result.value.trim().length === 0) {
       return {
@@ -187,7 +186,14 @@ async function parseDocx(buffer: Buffer): Promise<ParseResult> {
 
 async function parsePowerPoint(filePath: string): Promise<ParseResult> {
   try {
-    const text = await officeparser.parseOfficeAsync(filePath);
+    const officeparser = await import("officeparser");
+    const parseFunc = officeparser.parseOfficeAsync || officeparser.default?.parseOfficeAsync;
+    
+    if (!parseFunc) {
+      throw new Error("parseOfficeAsync not found in officeparser");
+    }
+    
+    const text = await parseFunc(filePath);
     
     if (!text || text.trim().length === 0) {
       return {
