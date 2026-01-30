@@ -77,13 +77,22 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
   }
 }
 
+// Sanitize text for PostgreSQL - remove null bytes and other problematic characters
+function sanitizeText(text: string): string {
+  return text
+    .replace(/\x00/g, '') // Remove null bytes
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '') // Remove other control characters except tab, newline, carriage return
+    .trim();
+}
+
 async function parsePdf(buffer: Buffer): Promise<ParseResult> {
   try {
     const data = await pdfParse(buffer);
     
     if (data.text && data.text.trim().length > 20) {
+      const sanitized = sanitizeText(data.text);
       return {
-        content: data.text,
+        content: sanitized,
         success: true
       };
     }
