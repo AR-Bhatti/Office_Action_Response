@@ -10,6 +10,11 @@ export const gemini = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
 });
 
+// Direct OpenAI client for web search (uses user's API key, not Replit integration)
+export const openaiDirect = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+});
+
 // Helper to get client based on preference
 export function getAIClient(preferredModel?: string) {
   // Always check if Gemini is available via env vars
@@ -210,13 +215,16 @@ It is important that you remember that search_plan_columns is a json object.`
   return parsed.search_plan_columns || parsed;
 }
 
-// Step 2: Run Patent Search (simulated - AI generates plausible results based on search plan)
+// Step 2: Run Patent Search using OpenAI web search for REAL patents
 async function runPatentSearch(
   concepts: { id: number; title: string; description?: string }[],
   searchPlan: SearchPlanEntry[],
   preferredModel?: string
 ): Promise<PriorArtReference[]> {
-  const { client, model } = getAIClient(preferredModel);
+  // Use direct OpenAI client with web search capability
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY required for web search. Please provide your OpenAI API key.");
+  }
 
   const conceptMapText = concepts.map(c => 
     `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
@@ -226,60 +234,62 @@ async function runPatentSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  const response = await client.chat.completions.create({
-    model,
-    max_completion_tokens: 8192,
+  // Use OpenAI's web search model to find REAL patents
+  const response = await openaiDirect.chat.completions.create({
+    model: "gpt-4o-search-preview",
+    web_search_options: { search_context_size: "high" },
     messages: [
       {
         role: "system",
-        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept.`
+        content: `You are an expert patent searcher conducting a prior art search. Search patents.google.com and other patent databases to find REAL, existing patents that are relevant to the invention concepts provided. Only return patents that actually exist - verify patent numbers are real.`
       },
       {
         role: "user",
-        content: `You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
-- An ID number
-- A name for the concept
-- A concept description
+        content: `Search for real patents related to these invention concepts. Use the search plan's boolean strings and CPC codes to guide your search on patents.google.com.
 
-You will also be provided a Search Plan for the prior art search. For each core concept, this search plan will include:
-- Concept ID number (so you can compare it to the Concept Map)
-- A list of optimal boolean search strings
-- A list of synonyms/aliases for the concept
-- A list of exclusion terms
-- A list of CPC/IPC suggestions
-- A list of likely relevant journals`
-      },
-      {
-        role: "user",
-        content: `Instructions:
-Use the Search Plan to identify the MOST similar patent families to the invention. Return a JSON object called patent_search where each entry corresponds to a patent family with these fields:
-- prior_art_patent_num = representative patent number as a realistic string with actual digits (e.g., "US10234567B2", "US20180123456A1", "WO2019087654A1", "EP3456789B1"). Use realistic patent number formats - never use placeholder X's or fake patterns.
-- prior_art_title = descriptive title for the patent (string)
-- concept_count = count of concepts taught (integer)
-- concept_list = list of ID's of concepts taught (array of integers)
-- overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
-- prior_art_patent_summary = Concise summary of the reference's overlap with the invention (string)
+Concept Map:
+${conceptMapText}
 
-Generate 3-5 relevant patent references based on the technical domain described. Make the patent numbers look realistic with actual digits (not X placeholders).`
-      },
-      {
-        role: "user",
-        content: `Concept Map:\n${conceptMapText}`
-      },
-      {
-        role: "user",
-        content: `Search Plan:\n${searchPlanText}`
+Search Plan:
+${searchPlanText}
+
+Find 3-5 REAL patents from patents.google.com that are most similar to these concepts. For each patent found, provide:
+1. The exact patent number (e.g., US10234567B2)
+2. The actual patent title
+3. Which concept IDs it teaches (from the concept map)
+4. The overlap strength for each concept: "Explicit", "Generic", or "Weak"
+5. A brief summary of how it overlaps with the invention
+
+Return your findings as a JSON object called patent_search with entries containing:
+- prior_art_patent_num (the real patent number)
+- prior_art_title (the actual patent title)
+- concept_count (integer)
+- concept_list (array of concept ID integers)
+- overlap_strength (array of strings matching concept_list)
+- prior_art_patent_summary (string)`
       }
-    ],
-    response_format: { type: "json_object" }
-  });
+    ]
+  } as any);
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
     throw new Error("No response from AI for patent search");
   }
 
-  const parsed = JSON.parse(content);
+  // Extract JSON from the response (may be wrapped in markdown)
+  let jsonContent = content;
+  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (jsonMatch) {
+    jsonContent = jsonMatch[1].trim();
+  }
+  
+  // Try to find JSON object in the response
+  const jsonStartIndex = jsonContent.indexOf('{');
+  if (jsonStartIndex !== -1) {
+    jsonContent = jsonContent.substring(jsonStartIndex);
+  }
+
+  const parsed = JSON.parse(jsonContent);
   const patentResults = parsed.patent_search || [];
   
   return patentResults.map((p: any) => ({
@@ -293,13 +303,16 @@ Generate 3-5 relevant patent references based on the technical domain described.
   }));
 }
 
-// Step 3: Run NPL Search (simulated - AI generates plausible results based on search plan)
+// Step 3: Run NPL Search using OpenAI web search for REAL academic papers
 async function runNPLSearch(
   concepts: { id: number; title: string; description?: string }[],
   searchPlan: SearchPlanEntry[],
   preferredModel?: string
 ): Promise<PriorArtReference[]> {
-  const { client, model } = getAIClient(preferredModel);
+  // Use direct OpenAI client with web search capability
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY required for web search. Please provide your OpenAI API key.");
+  }
 
   const conceptMapText = concepts.map(c => 
     `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
@@ -309,49 +322,67 @@ async function runNPLSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  const response = await client.chat.completions.create({
-    model,
-    max_completion_tokens: 8192,
+  // Use OpenAI's web search model to find REAL academic papers
+  const response = await openaiDirect.chat.completions.create({
+    model: "gpt-4o-search-preview",
+    web_search_options: { search_context_size: "high" },
     messages: [
       {
         role: "system",
-        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan and concept map to conduct an exhaustive, jurisdiction-agnostic non-patent literature search for each core concept.`
+        content: `You are an expert researcher conducting a non-patent literature (NPL) prior art search. Search Google Scholar, PubMed, IEEE Xplore, arXiv, and other academic databases to find REAL, existing academic papers and articles that are relevant to the invention concepts provided. Only return papers that actually exist with real DOIs or URLs.`
       },
       {
         role: "user",
-        content: `Use the Search Plan to identify the MOST similar non-patent literature to the invention. The Search Plan includes suggestions for journals to search in.
+        content: `Search for real academic papers and journal articles related to these invention concepts. Use the search plan's boolean strings and suggested journals to guide your search.
 
-Return a JSON object called npl_search where each entry corresponds to a non-patent literature reference with these fields:
-- prior_art_title = realistic title of academic paper/article (string)
-- prior_art_link = realistic DOI link or journal URL (e.g., "https://doi.org/10.1234/journal.2019.12345" or "https://www.nature.com/articles/s12345-019-0123-4"). Use realistic DOI patterns with actual digits, not placeholder X's.
-- prior_art_authors = author names (string, e.g., "Smith, J., Johnson, A., et al.")
-- prior_art_journal = journal name (string, e.g., "Nature Photonics", "Optics Express")
-- prior_art_year = publication year (integer)
-- concept_count = count of concepts taught (integer)
-- concept_list = list of ID's of concepts taught (array of integers)
-- overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
-- prior_art_npl_summary = Concise summary of the reference's overlap with the invention (string)
+Concept Map:
+${conceptMapText}
 
-Generate 2-4 relevant academic/journal references based on the technical domain described. Make all identifiers realistic with actual digits.`
-      },
-      {
-        role: "user",
-        content: `Concept Map:\n${conceptMapText}`
-      },
-      {
-        role: "user",
-        content: `Search Plan:\n${searchPlanText}`
+Search Plan:
+${searchPlanText}
+
+Find 2-4 REAL academic papers/articles that are most similar to these concepts. For each paper found, provide:
+1. The exact paper title
+2. The DOI link or URL to the paper
+3. Authors and journal name
+4. Publication year
+5. Which concept IDs it teaches (from the concept map)
+6. The overlap strength for each concept: "Explicit", "Generic", or "Weak"
+7. A brief summary of how it overlaps with the invention
+
+Return your findings as a JSON object called npl_search with entries containing:
+- prior_art_title (the real paper title)
+- prior_art_link (DOI or URL)
+- prior_art_authors (author names)
+- prior_art_journal (journal/venue name)
+- prior_art_year (publication year as integer)
+- concept_count (integer)
+- concept_list (array of concept ID integers)
+- overlap_strength (array of strings matching concept_list)
+- prior_art_npl_summary (string)`
       }
-    ],
-    response_format: { type: "json_object" }
-  });
+    ]
+  } as any);
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
     throw new Error("No response from AI for NPL search");
   }
 
-  const parsed = JSON.parse(content);
+  // Extract JSON from the response (may be wrapped in markdown)
+  let jsonContent = content;
+  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (jsonMatch) {
+    jsonContent = jsonMatch[1].trim();
+  }
+  
+  // Try to find JSON object in the response
+  const jsonStartIndex = jsonContent.indexOf('{');
+  if (jsonStartIndex !== -1) {
+    jsonContent = jsonContent.substring(jsonStartIndex);
+  }
+
+  const parsed = JSON.parse(jsonContent);
   const nplResults = parsed.npl_search || [];
   
   return nplResults.map((n: any) => {
