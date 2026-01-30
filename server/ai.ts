@@ -215,16 +215,19 @@ It is important that you remember that search_plan_columns is a json object.`
   return parsed.search_plan_columns || parsed;
 }
 
-// Step 2: Run Patent Search using OpenAI web search for REAL patents
+// Step 2: Run Patent Search using Gemini Pro with Google Search grounding
 async function runPatentSearch(
   concepts: { id: number; title: string; description?: string }[],
   searchPlan: SearchPlanEntry[],
   preferredModel?: string
 ): Promise<PriorArtReference[]> {
-  // Use direct OpenAI client with web search capability
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY required for web search. Please provide your OpenAI API key.");
+  // Use Gemini Pro with Google Search grounding
+  if (!process.env.GOOGLE_API_KEY) {
+    throw new Error("GOOGLE_API_KEY required for Gemini web search. Please provide your Google API key.");
   }
+
+  const { GoogleGenAI } = await import("@google/genai");
+  const genai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
 
   const conceptMapText = concepts.map(c => 
     `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
@@ -234,19 +237,11 @@ async function runPatentSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  console.log("Step 2: Running patent search with GPT-5 web search...");
+  console.log("Step 2: Running patent search with Gemini Pro + Google Search...");
   
-  // Step 2: Use GPT-5-search-api for REAL patent search with web search capability
-  const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-5-search-api",
-    messages: [
-      {
-        role: "system",
-        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept. Exclusively search on patents.google.com.`
-      },
-      {
-        role: "user",
-        content: `You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
+  const prompt = `You are an expert patent drafter and researcher conducting a prior art search.
+
+You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
 - An ID number
 - A name for the concept
 - A concept description
@@ -257,68 +252,54 @@ Concept Map:
 ${conceptMapText}
 
 Search Plan:
-${searchPlanText}`
-      },
-      {
-        role: "user",
-        content: `Instructions:
-Use the Search Plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept. Exclusively search on patents.google.com.
+${searchPlanText}
 
-Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the Concepts Map. Collect the following information for each patent family prior art result:
-- Representative patent number
-- Count of concepts taught
-- List of concepts taught (just concept ID's)
-- For each concept taught, which of the three categories this teaching of the concept falls into:
-  1. "Explicit": The reference teaches the concept exactly as described in the invention.
-  2. "Generic": The reference teaches a broad version (e.g., "fastener" instead of "bolt").
-  3. "Weak": The concept is implied or mentioned in passing but not detailed.
-- Concise summary of the reference's overlap with the invention overall
+Instructions:
+Use the Search Plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept. Search on patents.google.com.
 
-Please present this as a list of patent family prior art results with the above information.`
-      }
-    ]
-  } as any);
+Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the Concepts Map.
 
-  const searchContent = searchResponse.choices[0]?.message?.content;
-  if (!searchContent) {
-    throw new Error("No response from AI for patent search");
-  }
+Return ONLY a JSON object with this exact structure (no markdown, no explanation):
+{
+  "patent_search": [
+    {
+      "prior_art_patent_num": "US1234567B2",
+      "prior_art_title": "Patent Title",
+      "concept_count": 3,
+      "concept_list": [1, 2, 3],
+      "overlap_strength": ["Explicit", "Generic", "Weak"],
+      "prior_art_patent_summary": "Summary of overlap with invention"
+    }
+  ]
+}
 
-  console.log("Step 2.5: Converting patent search to JSON...");
-  
-  // Step 2.5: Convert text results to JSON using GPT-4o
-  const jsonResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-4o",
-    temperature: 0.1,
-    max_tokens: 16384,
-    messages: [
-      {
-        role: "system",
-        content: `Please convert the relevant content from the following text outlining patent family prior art search results into a JSON object that is called patent_search. Each entry in the object patent_search should correspond to a single patent family from the text and have the following fields:
-- prior_art_patent_num = representative patent number (string)
-- prior_art_title = patent title (string)
-- concept_count = count of concepts taught (integer)
-- concept_list = list of ID's of concepts taught (array of integers)
-- overlap_strength = for each concept in concept_list, there should be a single string indicator of the strength of the overlap. Each string in the array of strings should have one of the following values: "Explicit", "Generic", "Weak"
-- prior_art_patent_summary = Concise summary of the reference's overlap with the invention (string)
+overlap_strength values must be one of: "Explicit", "Generic", or "Weak"`;
 
-Please just return patent_search as valid JSON.`
-      },
-      {
-        role: "user",
-        content: searchContent
-      },
-      {
-        role: "user",
-        content: "patent_search"
-      }
-    ],
-    response_format: { type: "json_object" }
+  const response = await genai.models.generateContent({
+    model: "gemini-2.5-pro",
+    contents: prompt,
+    config: {
+      tools: [{ googleSearch: {} }],
+      temperature: 0.2
+    }
   });
 
-  const jsonContent = jsonResponse.choices[0]?.message?.content;
-  if (!jsonContent) {
-    throw new Error("No response from AI for patent JSON conversion");
+  const content = response.text;
+  if (!content) {
+    throw new Error("No response from Gemini for patent search");
+  }
+
+  // Extract JSON from response (may be wrapped in markdown)
+  let jsonContent = content;
+  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (jsonMatch) {
+    jsonContent = jsonMatch[1].trim();
+  }
+  
+  // Find JSON object in response
+  const jsonStartIndex = jsonContent.indexOf('{');
+  if (jsonStartIndex !== -1) {
+    jsonContent = jsonContent.substring(jsonStartIndex);
   }
 
   const parsed = JSON.parse(jsonContent);
@@ -335,16 +316,19 @@ Please just return patent_search as valid JSON.`
   }));
 }
 
-// Step 3: Run NPL Search using OpenAI web search for REAL academic papers
+// Step 3: Run NPL Search using Gemini Pro with Google Search grounding
 async function runNPLSearch(
   concepts: { id: number; title: string; description?: string }[],
   searchPlan: SearchPlanEntry[],
   preferredModel?: string
 ): Promise<PriorArtReference[]> {
-  // Use direct OpenAI client with web search capability
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY required for web search. Please provide your OpenAI API key.");
+  // Use Gemini Pro with Google Search grounding
+  if (!process.env.GOOGLE_API_KEY) {
+    throw new Error("GOOGLE_API_KEY required for Gemini web search. Please provide your Google API key.");
   }
+
+  const { GoogleGenAI } = await import("@google/genai");
+  const genai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
 
   const conceptMapText = concepts.map(c => 
     `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
@@ -354,97 +338,83 @@ async function runNPLSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  console.log("Step 3: Running NPL search with GPT-5 web search...");
+  console.log("Step 3: Running NPL search with Gemini Pro + Google Search...");
   
-  // Step 3: Use GPT-5-search-api for REAL NPL search with web search capability
-  const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-5-search-api",
-    messages: [
-      {
-        role: "system",
-        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan and concept map to conduct an exhaustive, jurisdiction-agnostic prior art search for each core concept.`
-      },
-      {
-        role: "user",
-        content: `Use the following Search Plan to conduct an exhaustive, non-patent literature search for each core concept in the Concept Map. The Search Plan includes suggestions for journals to search in, but you can search beyond those journals. Make sure you have a deep understanding of the Concept Map, as well.
+  const prompt = `You are an expert patent drafter and researcher conducting a non-patent literature prior art search.
+
+You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
+- An ID number
+- A name for the concept
+- A concept description
+
+You will also be provided a Search Plan for the prior art search.
 
 Concept Map:
 ${conceptMapText}
 
 Search Plan:
-${searchPlanText}`
-      },
-      {
-        role: "user",
-        content: `Build a list of the MOST similar non-patent literature to the invention. Define most similar as the non-patent literature reference that teaches the largest number of the concepts from the Concept Map. Return a list of each prior art result with the following fields for each:
-- non-patent literature title / link (please write out the full link as opposed to creating a hyperlink)
-- count of concepts taught
-- list of concepts taught (just concept IDs)
-- For each concept taught, which of the three categories this teaching of the concept falls into:
-  1. "Explicit": The reference teaches the concept exactly as described in the invention.
-  2. "Generic": The reference teaches a broad version (e.g., "fastener" instead of "bolt").
-  3. "Weak": The concept is implied or mentioned in passing but not detailed.
-- concise summary of the reference's overlap with the invention overall`
-      }
-    ]
-  } as any);
+${searchPlanText}
 
-  const searchContent = searchResponse.choices[0]?.message?.content;
-  if (!searchContent) {
-    throw new Error("No response from AI for NPL search");
-  }
+Instructions:
+Use the Search Plan to conduct an exhaustive, non-patent literature search for each core concept. Search on Google Scholar, IEEE Xplore, arXiv, and other academic databases. The Search Plan includes suggestions for journals to search in, but you can search beyond those journals.
 
-  console.log("Step 3.5: Converting NPL search to JSON...");
-  
-  // Step 3.5: Convert text results to JSON using GPT-4o
-  const jsonResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-4o",
-    temperature: 0.1,
-    max_tokens: 16384,
-    messages: [
-      {
-        role: "system",
-        content: `Please convert the relevant content from the following text outlining prior art search results into a JSON object that is called npl_search. Each entry in the object npl_search should correspond to a single prior art result from the text and have the following fields:
-- prior_art_title = title of prior art (string)
-- prior_art_link = full link to prior art (string) (null if no link exists)
-- concept_count = count of concepts taught (integer)
-- concept_list = list of ID's of concepts taught (array of integers)
-- overlap_strength = for each concept in concept_list, there should be a single string indicator of the strength of the overlap. Each string in the array of strings should have one of the following values: "Explicit", "Generic", "Weak"
-- prior_art_npl_summary = Concise summary of the reference's overlap with the invention (string)
+Build a list of the MOST similar non-patent literature to the invention. Define most similar as the non-patent literature reference that teaches the largest number of the concepts from the Concept Map.
 
-Please just return npl_search as valid JSON.`
-      },
-      {
-        role: "user",
-        content: searchContent
-      },
-      {
-        role: "user",
-        content: "npl_search"
-      }
-    ],
-    response_format: { type: "json_object" }
+Return ONLY a JSON object with this exact structure (no markdown, no explanation):
+{
+  "npl_search": [
+    {
+      "prior_art_title": "Paper Title",
+      "prior_art_link": "https://doi.org/...",
+      "concept_count": 3,
+      "concept_list": [1, 2, 3],
+      "overlap_strength": ["Explicit", "Generic", "Weak"],
+      "prior_art_npl_summary": "Summary of overlap with invention"
+    }
+  ]
+}
+
+overlap_strength values must be one of: "Explicit", "Generic", or "Weak"`;
+
+  const response = await genai.models.generateContent({
+    model: "gemini-2.5-pro",
+    contents: prompt,
+    config: {
+      tools: [{ googleSearch: {} }],
+      temperature: 0.2
+    }
   });
 
-  const jsonContent = jsonResponse.choices[0]?.message?.content;
-  if (!jsonContent) {
-    throw new Error("No response from AI for NPL JSON conversion");
+  const content = response.text;
+  if (!content) {
+    throw new Error("No response from Gemini for NPL search");
+  }
+
+  // Extract JSON from response (may be wrapped in markdown)
+  let jsonContent = content;
+  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (jsonMatch) {
+    jsonContent = jsonMatch[1].trim();
+  }
+  
+  // Find JSON object in response
+  const jsonStartIndex = jsonContent.indexOf('{');
+  if (jsonStartIndex !== -1) {
+    jsonContent = jsonContent.substring(jsonStartIndex);
   }
 
   const parsed = JSON.parse(jsonContent);
   const nplResults = parsed.npl_search || [];
   
-  return nplResults.map((n: any) => {
-    return {
-      type: "article" as const,
-      referenceId: n.prior_art_link || n.prior_art_title,
-      title: n.prior_art_title,
-      description: n.prior_art_npl_summary,
-      conceptCount: n.concept_count,
-      conceptList: n.concept_list,
-      overlapStrength: n.overlap_strength
-    };
-  });
+  return nplResults.map((n: any) => ({
+    type: "article" as const,
+    referenceId: n.prior_art_link || n.prior_art_title,
+    title: n.prior_art_title,
+    description: n.prior_art_npl_summary,
+    conceptCount: n.concept_count,
+    conceptList: n.concept_list,
+    overlapStrength: n.overlap_strength
+  }));
 }
 
 // Main search function that orchestrates the multi-step process
