@@ -234,59 +234,92 @@ async function runPatentSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  // Use OpenAI's web search model to find REAL patents
-  const response = await openaiDirect.chat.completions.create({
+  console.log("Step 2: Running patent search with web search...");
+  
+  // Step 2: Use GPT-4o with web search to find REAL patents (Text output)
+  const searchResponse = await openaiDirect.chat.completions.create({
     model: "gpt-4o-search-preview",
     web_search_options: { search_context_size: "high" },
     messages: [
       {
         role: "system",
-        content: `You are an expert patent searcher conducting a prior art search. Search patents.google.com and other patent databases to find REAL, existing patents that are relevant to the invention concepts provided. Only return patents that actually exist - verify patent numbers are real.`
+        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept. Exclusively search on patents.google.com.`
       },
       {
         role: "user",
-        content: `Search for real patents related to these invention concepts. Use the search plan's boolean strings and CPC codes to guide your search on patents.google.com.
+        content: `You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
+- An ID number
+- A name for the concept
+- A concept description
+
+You will also be provided a Search Plan for the prior art search.
 
 Concept Map:
 ${conceptMapText}
 
 Search Plan:
-${searchPlanText}
+${searchPlanText}`
+      },
+      {
+        role: "user",
+        content: `Instructions:
+Use the Search Plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept. Exclusively search on patents.google.com.
 
-Find 3-5 REAL patents from patents.google.com that are most similar to these concepts. For each patent found, provide:
-1. The exact patent number (e.g., US10234567B2)
-2. The actual patent title
-3. Which concept IDs it teaches (from the concept map)
-4. The overlap strength for each concept: "Explicit", "Generic", or "Weak"
-5. A brief summary of how it overlaps with the invention
+Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the Concepts Map. Collect the following information for each patent family prior art result:
+- Representative patent number
+- Count of concepts taught
+- List of concepts taught (just concept ID's)
+- For each concept taught, which of the three categories this teaching of the concept falls into:
+  1. "Explicit": The reference teaches the concept exactly as described in the invention.
+  2. "Generic": The reference teaches a broad version (e.g., "fastener" instead of "bolt").
+  3. "Weak": The concept is implied or mentioned in passing but not detailed.
+- Concise summary of the reference's overlap with the invention overall
 
-Return your findings as a JSON object called patent_search with entries containing:
-- prior_art_patent_num (the real patent number)
-- prior_art_title (the actual patent title)
-- concept_count (integer)
-- concept_list (array of concept ID integers)
-- overlap_strength (array of strings matching concept_list)
-- prior_art_patent_summary (string)`
+Please present this as a list of patent family prior art results with the above information.`
       }
     ]
   } as any);
 
-  const content = response.choices[0]?.message?.content;
-  if (!content) {
+  const searchContent = searchResponse.choices[0]?.message?.content;
+  if (!searchContent) {
     throw new Error("No response from AI for patent search");
   }
 
-  // Extract JSON from the response (may be wrapped in markdown)
-  let jsonContent = content;
-  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (jsonMatch) {
-    jsonContent = jsonMatch[1].trim();
-  }
+  console.log("Step 2.5: Converting patent search to JSON...");
   
-  // Try to find JSON object in the response
-  const jsonStartIndex = jsonContent.indexOf('{');
-  if (jsonStartIndex !== -1) {
-    jsonContent = jsonContent.substring(jsonStartIndex);
+  // Step 2.5: Convert text results to JSON using GPT-4o
+  const jsonResponse = await openaiDirect.chat.completions.create({
+    model: "gpt-4o",
+    temperature: 0.1,
+    max_tokens: 16384,
+    messages: [
+      {
+        role: "system",
+        content: `Please convert the relevant content from the following text outlining patent family prior art search results into a JSON object that is called patent_search. Each entry in the object patent_search should correspond to a single patent family from the text and have the following fields:
+- prior_art_patent_num = representative patent number (string)
+- prior_art_title = patent title (string)
+- concept_count = count of concepts taught (integer)
+- concept_list = list of ID's of concepts taught (array of integers)
+- overlap_strength = for each concept in concept_list, there should be a single string indicator of the strength of the overlap. Each string in the array of strings should have one of the following values: "Explicit", "Generic", "Weak"
+- prior_art_patent_summary = Concise summary of the reference's overlap with the invention (string)
+
+Please just return patent_search as valid JSON.`
+      },
+      {
+        role: "user",
+        content: searchContent
+      },
+      {
+        role: "user",
+        content: "patent_search"
+      }
+    ],
+    response_format: { type: "json_object" }
+  });
+
+  const jsonContent = jsonResponse.choices[0]?.message?.content;
+  if (!jsonContent) {
+    throw new Error("No response from AI for patent JSON conversion");
   }
 
   const parsed = JSON.parse(jsonContent);
@@ -322,80 +355,93 @@ async function runNPLSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  // Use OpenAI's web search model to find REAL academic papers
-  const response = await openaiDirect.chat.completions.create({
+  console.log("Step 3: Running NPL search with web search...");
+  
+  // Step 3: Use GPT-4o with web search to find REAL academic papers (Text output)
+  const searchResponse = await openaiDirect.chat.completions.create({
     model: "gpt-4o-search-preview",
     web_search_options: { search_context_size: "high" },
     messages: [
       {
         role: "system",
-        content: `You are an expert researcher conducting a non-patent literature (NPL) prior art search. Search Google Scholar, PubMed, IEEE Xplore, arXiv, and other academic databases to find REAL, existing academic papers and articles that are relevant to the invention concepts provided. Only return papers that actually exist with real DOIs or URLs.`
+        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan and concept map to conduct an exhaustive, jurisdiction-agnostic prior art search for each core concept.`
       },
       {
         role: "user",
-        content: `Search for real academic papers and journal articles related to these invention concepts. Use the search plan's boolean strings and suggested journals to guide your search.
+        content: `Use the following Search Plan to conduct an exhaustive, non-patent literature search for each core concept in the Concept Map. The Search Plan includes suggestions for journals to search in, but you can search beyond those journals. Make sure you have a deep understanding of the Concept Map, as well.
 
 Concept Map:
 ${conceptMapText}
 
 Search Plan:
-${searchPlanText}
-
-Find 2-4 REAL academic papers/articles that are most similar to these concepts. For each paper found, provide:
-1. The exact paper title
-2. The DOI link or URL to the paper
-3. Authors and journal name
-4. Publication year
-5. Which concept IDs it teaches (from the concept map)
-6. The overlap strength for each concept: "Explicit", "Generic", or "Weak"
-7. A brief summary of how it overlaps with the invention
-
-Return your findings as a JSON object called npl_search with entries containing:
-- prior_art_title (the real paper title)
-- prior_art_link (DOI or URL)
-- prior_art_authors (author names)
-- prior_art_journal (journal/venue name)
-- prior_art_year (publication year as integer)
-- concept_count (integer)
-- concept_list (array of concept ID integers)
-- overlap_strength (array of strings matching concept_list)
-- prior_art_npl_summary (string)`
+${searchPlanText}`
+      },
+      {
+        role: "user",
+        content: `Build a list of the MOST similar non-patent literature to the invention. Define most similar as the non-patent literature reference that teaches the largest number of the concepts from the Concept Map. Return a list of each prior art result with the following fields for each:
+- non-patent literature title / link (please write out the full link as opposed to creating a hyperlink)
+- count of concepts taught
+- list of concepts taught (just concept IDs)
+- For each concept taught, which of the three categories this teaching of the concept falls into:
+  1. "Explicit": The reference teaches the concept exactly as described in the invention.
+  2. "Generic": The reference teaches a broad version (e.g., "fastener" instead of "bolt").
+  3. "Weak": The concept is implied or mentioned in passing but not detailed.
+- concise summary of the reference's overlap with the invention overall`
       }
     ]
   } as any);
 
-  const content = response.choices[0]?.message?.content;
-  if (!content) {
+  const searchContent = searchResponse.choices[0]?.message?.content;
+  if (!searchContent) {
     throw new Error("No response from AI for NPL search");
   }
 
-  // Extract JSON from the response (may be wrapped in markdown)
-  let jsonContent = content;
-  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (jsonMatch) {
-    jsonContent = jsonMatch[1].trim();
-  }
+  console.log("Step 3.5: Converting NPL search to JSON...");
   
-  // Try to find JSON object in the response
-  const jsonStartIndex = jsonContent.indexOf('{');
-  if (jsonStartIndex !== -1) {
-    jsonContent = jsonContent.substring(jsonStartIndex);
+  // Step 3.5: Convert text results to JSON using GPT-4o
+  const jsonResponse = await openaiDirect.chat.completions.create({
+    model: "gpt-4o",
+    temperature: 0.1,
+    max_tokens: 16384,
+    messages: [
+      {
+        role: "system",
+        content: `Please convert the relevant content from the following text outlining prior art search results into a JSON object that is called npl_search. Each entry in the object npl_search should correspond to a single prior art result from the text and have the following fields:
+- prior_art_title = title of prior art (string)
+- prior_art_link = full link to prior art (string) (null if no link exists)
+- concept_count = count of concepts taught (integer)
+- concept_list = list of ID's of concepts taught (array of integers)
+- overlap_strength = for each concept in concept_list, there should be a single string indicator of the strength of the overlap. Each string in the array of strings should have one of the following values: "Explicit", "Generic", "Weak"
+- prior_art_npl_summary = Concise summary of the reference's overlap with the invention (string)
+
+Please just return npl_search as valid JSON.`
+      },
+      {
+        role: "user",
+        content: searchContent
+      },
+      {
+        role: "user",
+        content: "npl_search"
+      }
+    ],
+    response_format: { type: "json_object" }
+  });
+
+  const jsonContent = jsonResponse.choices[0]?.message?.content;
+  if (!jsonContent) {
+    throw new Error("No response from AI for NPL JSON conversion");
   }
 
   const parsed = JSON.parse(jsonContent);
   const nplResults = parsed.npl_search || [];
   
   return nplResults.map((n: any) => {
-    const authors = n.prior_art_authors || "";
-    const journal = n.prior_art_journal || "";
-    const year = n.prior_art_year || "";
-    const citation = [authors, journal, year].filter(Boolean).join(", ");
-    
     return {
       type: "article" as const,
       referenceId: n.prior_art_link || n.prior_art_title,
       title: n.prior_art_title,
-      description: citation ? `${citation}. ${n.prior_art_npl_summary}` : n.prior_art_npl_summary,
+      description: n.prior_art_npl_summary,
       conceptCount: n.concept_count,
       conceptList: n.concept_list,
       overlapStrength: n.overlap_strength
