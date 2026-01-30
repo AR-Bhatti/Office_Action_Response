@@ -51,6 +51,27 @@ export default function WizardPage({ projectId }: { projectId: number }) {
 
   const currentStep = data?.project?.currentStep || 1;
   const wantsPriorArt = data?.project?.wantsPriorArt || false;
+  const hasNoPriorArt = data?.priorArtReferences?.length === 0;
+
+  // Auto-trigger prior art search when entering Step 3 with no references
+  useEffect(() => {
+    if (currentStep === 3 && wantsPriorArt && hasNoPriorArt && !isSearchingPriorArt && data?.concepts?.length > 0) {
+      handleSearchPriorArtAuto();
+    }
+  }, [currentStep, wantsPriorArt, hasNoPriorArt, data?.concepts?.length]);
+
+  const handleSearchPriorArtAuto = async () => {
+    setIsSearchingPriorArt(true);
+    try {
+      await apiRequest("POST", `/api/projects/${projectId}/prior-art/search`);
+      await refetch();
+      toast({ title: "Prior art search complete", description: "Found relevant references" });
+    } catch (error) {
+      toast({ title: "Search failed", description: "Please try again with the AI Search button", variant: "destructive" });
+    } finally {
+      setIsSearchingPriorArt(false);
+    }
+  };
 
   const updateProject = useMutation({
     mutationFn: async (updates: Partial<Project>) => {
@@ -398,7 +419,24 @@ export default function WizardPage({ projectId }: { projectId: number }) {
               </Button>
             </div>
 
-            <PriorArtMatrix
+            {isSearchingPriorArt && (
+              <Card className="p-8">
+                <div className="flex flex-col items-center justify-center gap-4">
+                  <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                  <div className="text-center">
+                    <p className="font-medium">Running Prior Art Search...</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Step 1: Generating search plan with boolean strings, synonyms, and CPC codes
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Step 2-3: Searching patents and non-patent literature in parallel
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {!isSearchingPriorArt && <PriorArtMatrix
               concepts={data.concepts}
               references={data.priorArtReferences}
               matrix={data.priorArtMatrix.map(m => ({
