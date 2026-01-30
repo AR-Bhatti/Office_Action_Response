@@ -236,10 +236,9 @@ async function runPatentSearch(
 
   console.log("Step 2: Running patent search with GPT-5 web search...");
   
-  // Step 2: Use GPT-5 with web search tool to find REAL patents (Text output)
+  // Step 2: Use GPT-5-search-api for REAL patent search with web search capability
   const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-5",
-    tools: [{ type: "web_search" as any }],
+    model: "gpt-5-search-api",
     messages: [
       {
         role: "system",
@@ -357,10 +356,9 @@ async function runNPLSearch(
 
   console.log("Step 3: Running NPL search with GPT-5 web search...");
   
-  // Step 3: Use GPT-5 with web search tool to find REAL academic papers (Text output)
+  // Step 3: Use GPT-5-search-api for REAL NPL search with web search capability
   const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-5",
-    tools: [{ type: "web_search" as any }],
+    model: "gpt-5-search-api",
     messages: [
       {
         role: "system",
