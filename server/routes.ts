@@ -354,7 +354,7 @@ export async function registerRoutes(
     }
   });
 
-  // Search prior art
+  // Search prior art - multi-step process
   app.post("/api/projects/:id/prior-art/search", async (req: Request, res: Response) => {
     try {
       const projectId = parseInt(req.params.id);
@@ -366,13 +366,15 @@ export async function registerRoutes(
       }
 
       const project = await storage.getProject(projectId);
+      
+      // Use the new multi-step search with concept details
       const result = await searchPriorArt(
         analysis.summary,
-        concepts.map(c => c.title),
+        concepts.map(c => ({ id: c.id, title: c.title, description: c.description || undefined })),
         project?.preferredModel || undefined
       );
 
-      // Create references
+      // Create references with concept overlap data already computed
       for (const ref of result.references) {
         const priorArt = await storage.createPriorArtReference({
           projectId,
@@ -383,29 +385,51 @@ export async function registerRoutes(
           selected: true,
         });
 
-        // Analyze reference against concepts
-        const matrixResult = await analyzeReferenceAgainstConcepts(
-          { title: ref.title, description: ref.description },
-          concepts.map(c => ({ id: c.id, title: c.title })),
-          project?.preferredModel || undefined
-        );
+        // Map overlap strength to matrix status
+        const overlapToStatus = (strength: string): "taught" | "partially_taught" | "not_taught" => {
+          if (strength === "Explicit") return "taught";
+          if (strength === "Generic") return "partially_taught";
+          return "not_taught";
+        };
 
-        // Store matrix entries
-        for (const entry of matrixResult.entries) {
-          const concept = concepts.find(c => c.title === entry.conceptTitle);
-          if (concept) {
+        // Create matrix entries based on concept_list and overlap_strength from search
+        if (ref.conceptList && ref.overlapStrength) {
+          for (let i = 0; i < ref.conceptList.length; i++) {
+            const conceptId = ref.conceptList[i];
+            const strength = ref.overlapStrength[i] || "Weak";
+            const concept = concepts.find(c => c.id === conceptId);
+            
+            if (concept) {
+              await storage.createMatrixEntry({
+                projectId,
+                referenceId: priorArt.id,
+                conceptId: concept.id,
+                status: overlapToStatus(strength),
+                explanation: `${strength} overlap identified during prior art search`,
+              });
+            }
+          }
+        }
+
+        // Create "not_taught" entries for concepts not in the list
+        for (const concept of concepts) {
+          if (!ref.conceptList?.includes(concept.id)) {
             await storage.createMatrixEntry({
               projectId,
               referenceId: priorArt.id,
               conceptId: concept.id,
-              status: entry.status,
-              explanation: entry.explanation,
+              status: "not_taught",
+              explanation: "No overlap identified during prior art search",
             });
           }
         }
       }
 
-      res.json({ success: true });
+      res.json({ 
+        success: true,
+        searchPlan: result.searchPlan,
+        referenceCount: result.references.length
+      });
     } catch (error) {
       console.error("Error searching prior art:", error);
       res.status(500).json({ error: "Failed to search prior art" });

@@ -120,48 +120,82 @@ Additionally, in the core_concepts do NOT restate the existing_problem or explic
   return { summary, problem, concepts };
 }
 
-interface PriorArtSearchResult {
-  references: {
-    type: "patent" | "article";
-    referenceId: string;
-    title: string;
-    description: string;
-  }[];
+interface SearchPlanEntry {
+  id_num: number;
+  concept_name: string;
+  optimal_boolean_search_strings: string[];
+  synonyms: string[];
+  exclusions: string[];
+  cpc_suggestions: string[];
+  likely_journals: string[];
 }
 
-export async function searchPriorArt(summary: string, concepts: string[], preferredModel?: string): Promise<PriorArtSearchResult> {
+interface PriorArtReference {
+  type: "patent" | "article";
+  referenceId: string;
+  title: string;
+  description: string;
+  conceptCount: number;
+  conceptList: number[];
+  overlapStrength: ("Explicit" | "Generic" | "Weak")[];
+}
+
+interface PriorArtSearchResult {
+  references: PriorArtReference[];
+  searchPlan?: SearchPlanEntry[];
+}
+
+// Step 1: Create Search Plan
+async function createSearchPlan(
+  concepts: { id: number; title: string; description?: string }[],
+  preferredModel?: string
+): Promise<SearchPlanEntry[]> {
   const { client, model } = getAIClient(preferredModel);
+  
+  const conceptMapText = concepts.map((c, i) => 
+    `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
+  ).join('\n\n');
+
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,
     messages: [
       {
         role: "system",
-        content: `You are an expert patent searcher. Based on the invention summary and core concepts provided, identify potential prior art references that might be relevant.
+        content: `You are a prior-art planning specialist.
 
-Generate 3-5 plausible prior art references that would typically be found in a patent search for this type of invention. Include a mix of patents and journal articles.
+Your assignment is to read the inventor-supplied materials and the concepts map and produce a structured "search plan" as a json object that will be subsequently used to evaluate novelty as part of a prior art search.
 
-Return your response as a JSON object:
-{
-  "references": [
-    {
-      "type": "patent",
-      "referenceId": "US-XXXXXXX-XX",
-      "title": "Patent title",
-      "description": "Brief description of what this patent covers"
-    },
-    {
-      "type": "article",
-      "referenceId": "https://journal.example.com/article",
-      "title": "Article title",
-      "description": "Brief description of the article"
-    }
-  ]
-}`
+AGAIN, THIS IS A JSON OBJECT!`
       },
       {
         role: "user",
-        content: `Invention Summary:\n${summary}\n\nCore Concepts:\n${concepts.map((c, i) => `${i + 1}. ${c}`).join('\n')}`
+        content: `Instructions:
+You will be provided a Concept Map that describes a list of core inventive concepts for an invention. Each entry in the concept map will include:
+- Concept ID Number (which is an integer)
+- Concept Name
+- Concept Description (what the concept does and how it is realized)
+
+Your task is to generate a search plan for each concept in the Concepts Map. Please return a JSON object called search_plan_columns where each entry corresponds to a single concept and has the following fields:
+- id_num = Concept ID Number (integer)
+- concept_name = Concept Name (string)
+- optimal_boolean_search_strings = Collection of optimal boolean search strings (array of strings)
+- synonyms = Any synonyms/aliases for the concept (array of strings)
+- exclusions = exclusions (array of strings)
+- cpc_suggestions = CPC/IPC suggestions (array of strings)
+- likely_journals = likely relevant journals (array of strings)
+
+For a given field in search_plan_columns if nothing shows up as relevant, just make the entry for that field an empty array.
+
+It is important that you remember that search_plan_columns is a json object.`
+      },
+      {
+        role: "user",
+        content: `Concept Map:\n${conceptMapText}`
+      },
+      {
+        role: "user",
+        content: "search_plan_columns"
       }
     ],
     response_format: { type: "json_object" }
@@ -169,10 +203,192 @@ Return your response as a JSON object:
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
-    throw new Error("No response from AI");
+    throw new Error("No response from AI for search plan");
   }
 
-  return JSON.parse(content) as PriorArtSearchResult;
+  const parsed = JSON.parse(content);
+  return parsed.search_plan_columns || parsed;
+}
+
+// Step 2: Run Patent Search (simulated - AI generates plausible results based on search plan)
+async function runPatentSearch(
+  concepts: { id: number; title: string; description?: string }[],
+  searchPlan: SearchPlanEntry[],
+  preferredModel?: string
+): Promise<PriorArtReference[]> {
+  const { client, model } = getAIClient(preferredModel);
+
+  const conceptMapText = concepts.map(c => 
+    `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
+  ).join('\n\n');
+
+  const searchPlanText = searchPlan.map(sp => 
+    `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
+  ).join('\n\n');
+
+  const response = await client.chat.completions.create({
+    model,
+    max_completion_tokens: 8192,
+    messages: [
+      {
+        role: "system",
+        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan to conduct an exhaustive, jurisdiction-agnostic patent search for each core concept.`
+      },
+      {
+        role: "user",
+        content: `You will be provided with a Concepts Map which covers the inventive concepts for an invention. Each concept in the Concept Map will include:
+- An ID number
+- A name for the concept
+- A concept description
+
+You will also be provided a Search Plan for the prior art search. For each core concept, this search plan will include:
+- Concept ID number (so you can compare it to the Concept Map)
+- A list of optimal boolean search strings
+- A list of synonyms/aliases for the concept
+- A list of exclusion terms
+- A list of CPC/IPC suggestions
+- A list of likely relevant journals`
+      },
+      {
+        role: "user",
+        content: `Instructions:
+Use the Search Plan to identify the MOST similar patent families to the invention. Return a JSON object called patent_search where each entry corresponds to a patent family with these fields:
+- prior_art_patent_num = representative patent number (string, format like "US-XXXXXXX-XX")
+- concept_count = count of concepts taught (integer)
+- concept_list = list of ID's of concepts taught (array of integers)
+- overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
+- prior_art_patent_summary = Concise summary of the reference's overlap with the invention (string)
+
+Generate 3-5 relevant patent references based on the technical domain described.`
+      },
+      {
+        role: "user",
+        content: `Concept Map:\n${conceptMapText}`
+      },
+      {
+        role: "user",
+        content: `Search Plan:\n${searchPlanText}`
+      }
+    ],
+    response_format: { type: "json_object" }
+  });
+
+  const content = response.choices[0]?.message?.content;
+  if (!content) {
+    throw new Error("No response from AI for patent search");
+  }
+
+  const parsed = JSON.parse(content);
+  const patentResults = parsed.patent_search || [];
+  
+  return patentResults.map((p: any) => ({
+    type: "patent" as const,
+    referenceId: p.prior_art_patent_num,
+    title: p.prior_art_patent_num,
+    description: p.prior_art_patent_summary,
+    conceptCount: p.concept_count,
+    conceptList: p.concept_list,
+    overlapStrength: p.overlap_strength
+  }));
+}
+
+// Step 3: Run NPL Search (simulated - AI generates plausible results based on search plan)
+async function runNPLSearch(
+  concepts: { id: number; title: string; description?: string }[],
+  searchPlan: SearchPlanEntry[],
+  preferredModel?: string
+): Promise<PriorArtReference[]> {
+  const { client, model } = getAIClient(preferredModel);
+
+  const conceptMapText = concepts.map(c => 
+    `Core Inventive Concept ${c.id}:\nConcept ID Number: ${c.id}\nConcept Name: ${c.title}\nConcept Description: ${c.description || c.title}`
+  ).join('\n\n');
+
+  const searchPlanText = searchPlan.map(sp => 
+    `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
+  ).join('\n\n');
+
+  const response = await client.chat.completions.create({
+    model,
+    max_completion_tokens: 8192,
+    messages: [
+      {
+        role: "system",
+        content: `You are an expert patent drafter and researcher conducting a prior art search. Use the following search plan and concept map to conduct an exhaustive, jurisdiction-agnostic non-patent literature search for each core concept.`
+      },
+      {
+        role: "user",
+        content: `Use the Search Plan to identify the MOST similar non-patent literature to the invention. The Search Plan includes suggestions for journals to search in.
+
+Return a JSON object called npl_search where each entry corresponds to a non-patent literature reference with these fields:
+- prior_art_title = title of prior art (string)
+- prior_art_link = full link to prior art (string, or null if no link)
+- concept_count = count of concepts taught (integer)
+- concept_list = list of ID's of concepts taught (array of integers)
+- overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
+- prior_art_npl_summary = Concise summary of the reference's overlap with the invention (string)
+
+Generate 2-4 relevant academic/journal references based on the technical domain described.`
+      },
+      {
+        role: "user",
+        content: `Concept Map:\n${conceptMapText}`
+      },
+      {
+        role: "user",
+        content: `Search Plan:\n${searchPlanText}`
+      }
+    ],
+    response_format: { type: "json_object" }
+  });
+
+  const content = response.choices[0]?.message?.content;
+  if (!content) {
+    throw new Error("No response from AI for NPL search");
+  }
+
+  const parsed = JSON.parse(content);
+  const nplResults = parsed.npl_search || [];
+  
+  return nplResults.map((n: any) => ({
+    type: "article" as const,
+    referenceId: n.prior_art_link || n.prior_art_title,
+    title: n.prior_art_title,
+    description: n.prior_art_npl_summary,
+    conceptCount: n.concept_count,
+    conceptList: n.concept_list,
+    overlapStrength: n.overlap_strength
+  }));
+}
+
+// Main search function that orchestrates the multi-step process
+export async function searchPriorArt(
+  summary: string, 
+  concepts: { id: number; title: string; description?: string }[], 
+  preferredModel?: string
+): Promise<PriorArtSearchResult> {
+  console.log("Starting prior art search - Step 1: Creating search plan...");
+  
+  // Step 1: Create Search Plan
+  const searchPlan = await createSearchPlan(concepts, preferredModel);
+  console.log("Search plan created with", searchPlan.length, "entries");
+
+  // Steps 2 & 3 run in parallel: Patent Search and NPL Search
+  console.log("Running patent and NPL searches in parallel...");
+  const [patentResults, nplResults] = await Promise.all([
+    runPatentSearch(concepts, searchPlan, preferredModel),
+    runNPLSearch(concepts, searchPlan, preferredModel)
+  ]);
+
+  console.log("Found", patentResults.length, "patents and", nplResults.length, "NPL references");
+
+  // Combine results
+  const allReferences = [...patentResults, ...nplResults];
+
+  return {
+    references: allReferences,
+    searchPlan
+  };
 }
 
 interface MatrixAnalysisResult {
