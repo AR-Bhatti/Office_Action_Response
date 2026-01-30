@@ -234,12 +234,12 @@ async function runPatentSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  console.log("Step 2: Running patent search with web search...");
+  console.log("Step 2: Running patent search with GPT-5 web search...");
   
-  // Step 2: Use GPT-4o with web search to find REAL patents (Text output)
+  // Step 2: Use GPT-5 with web search tool to find REAL patents (Text output)
   const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-4o-search-preview",
-    web_search_options: { search_context_size: "high" },
+    model: "gpt-5",
+    tools: [{ type: "web_search" as any }],
     messages: [
       {
         role: "system",
@@ -355,12 +355,12 @@ async function runNPLSearch(
     `Core Inventive Concept ${sp.id_num}:\nConcept ID Number: ${sp.id_num}\nOptimal Boolean Search Strings: ${sp.optimal_boolean_search_strings.join(', ')}\nSynonyms/Aliases: ${sp.synonyms.join(', ')}\nExclusion Terms: ${sp.exclusions.join(', ')}\nCPC/IPC Suggestions: ${sp.cpc_suggestions.join(', ')}\nRelevant Journals: ${sp.likely_journals.join(', ')}`
   ).join('\n\n');
 
-  console.log("Step 3: Running NPL search with web search...");
+  console.log("Step 3: Running NPL search with GPT-5 web search...");
   
-  // Step 3: Use GPT-4o with web search to find REAL academic papers (Text output)
+  // Step 3: Use GPT-5 with web search tool to find REAL academic papers (Text output)
   const searchResponse = await openaiDirect.chat.completions.create({
-    model: "gpt-4o-search-preview",
-    web_search_options: { search_context_size: "high" },
+    model: "gpt-5",
+    tools: [{ type: "web_search" as any }],
     messages: [
       {
         role: "system",
