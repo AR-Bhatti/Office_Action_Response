@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import pdfParse from "pdf-parse";
 
 export interface ParseResult {
   content: string;
@@ -16,7 +17,7 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
     
     // PDF files
     if (mimeType === "application/pdf" || filePath.toLowerCase().endsWith(".pdf")) {
-      return await parsePdf(fileBuffer, filePath);
+      return await parsePdf(fileBuffer);
     }
     
     // Word documents (.docx)
@@ -76,45 +77,8 @@ export async function parseDocument(filePath: string, mimeType: string): Promise
   }
 }
 
-async function parsePdfWithOfficeParser(filePath: string): Promise<ParseResult> {
+async function parsePdf(buffer: Buffer): Promise<ParseResult> {
   try {
-    // Dynamic import for officeparser
-    const officeparser = await import("officeparser");
-    const parseFunc = officeparser.parseOfficeAsync || officeparser.default?.parseOfficeAsync;
-    
-    if (!parseFunc) {
-      throw new Error("parseOfficeAsync not found in officeparser");
-    }
-    
-    const text = await parseFunc(filePath);
-    
-    if (!text || text.trim().length === 0) {
-      return {
-        content: "",
-        success: false,
-        error: "PDF appears to be image-based or empty."
-      };
-    }
-    
-    return {
-      content: text,
-      success: true
-    };
-  } catch (error) {
-    console.error("OfficeParser PDF error:", error);
-    return {
-      content: "",
-      success: false,
-      error: "OfficeParser failed"
-    };
-  }
-}
-
-async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult> {
-  // Try pdf-parse first (v1.x API - simple function)
-  try {
-    // pdf-parse v1.x exports a function directly
-    const pdfParse = require("pdf-parse");
     const data = await pdfParse(buffer);
     
     if (data.text && data.text.trim().length > 20) {
@@ -123,24 +87,20 @@ async function parsePdf(buffer: Buffer, filePath?: string): Promise<ParseResult>
         success: true
       };
     }
+    
+    return {
+      content: "",
+      success: false,
+      error: "PDF appears to be image-based or empty. Please provide a text-based PDF."
+    };
   } catch (error) {
-    console.error("pdf-parse error, trying fallback:", error);
+    console.error("pdf-parse error:", error);
+    return {
+      content: "",
+      success: false,
+      error: "Failed to extract text from PDF. The file may be image-based, corrupted, or password-protected."
+    };
   }
-  
-  // Fallback to officeparser if we have the file path
-  if (filePath) {
-    const officeResult = await parsePdfWithOfficeParser(filePath);
-    if (officeResult.success && officeResult.content.trim().length > 20) {
-      return officeResult;
-    }
-  }
-  
-  // Both methods failed
-  return {
-    content: "",
-    success: false,
-    error: "Failed to extract text from PDF. The file may be image-based, corrupted, or password-protected. Try converting to a text-based PDF or uploading a Word document."
-  };
 }
 
 async function parseDocx(buffer: Buffer): Promise<ParseResult> {
@@ -184,7 +144,7 @@ async function parseDocx(buffer: Buffer): Promise<ParseResult> {
 async function parsePowerPoint(filePath: string): Promise<ParseResult> {
   try {
     const officeparser = await import("officeparser");
-    const parseFunc = officeparser.parseOfficeAsync || officeparser.default?.parseOfficeAsync;
+    const parseFunc = officeparser.parseOfficeAsync || (officeparser as any).default?.parseOfficeAsync;
     
     if (!parseFunc) {
       throw new Error("parseOfficeAsync not found in officeparser");
