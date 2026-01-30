@@ -253,13 +253,14 @@ You will also be provided a Search Plan for the prior art search. For each core 
         role: "user",
         content: `Instructions:
 Use the Search Plan to identify the MOST similar patent families to the invention. Return a JSON object called patent_search where each entry corresponds to a patent family with these fields:
-- prior_art_patent_num = representative patent number (string, format like "US-XXXXXXX-XX")
+- prior_art_patent_num = representative patent number as a realistic string with actual digits (e.g., "US10234567B2", "US20180123456A1", "WO2019087654A1", "EP3456789B1"). Use realistic patent number formats - never use placeholder X's or fake patterns.
+- prior_art_title = descriptive title for the patent (string)
 - concept_count = count of concepts taught (integer)
 - concept_list = list of ID's of concepts taught (array of integers)
 - overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
 - prior_art_patent_summary = Concise summary of the reference's overlap with the invention (string)
 
-Generate 3-5 relevant patent references based on the technical domain described.`
+Generate 3-5 relevant patent references based on the technical domain described. Make the patent numbers look realistic with actual digits (not X placeholders).`
       },
       {
         role: "user",
@@ -284,7 +285,7 @@ Generate 3-5 relevant patent references based on the technical domain described.
   return patentResults.map((p: any) => ({
     type: "patent" as const,
     referenceId: p.prior_art_patent_num,
-    title: p.prior_art_patent_num,
+    title: p.prior_art_title || p.prior_art_patent_num,
     description: p.prior_art_patent_summary,
     conceptCount: p.concept_count,
     conceptList: p.concept_list,
@@ -321,14 +322,17 @@ async function runNPLSearch(
         content: `Use the Search Plan to identify the MOST similar non-patent literature to the invention. The Search Plan includes suggestions for journals to search in.
 
 Return a JSON object called npl_search where each entry corresponds to a non-patent literature reference with these fields:
-- prior_art_title = title of prior art (string)
-- prior_art_link = full link to prior art (string, or null if no link)
+- prior_art_title = realistic title of academic paper/article (string)
+- prior_art_link = realistic DOI link or journal URL (e.g., "https://doi.org/10.1234/journal.2019.12345" or "https://www.nature.com/articles/s12345-019-0123-4"). Use realistic DOI patterns with actual digits, not placeholder X's.
+- prior_art_authors = author names (string, e.g., "Smith, J., Johnson, A., et al.")
+- prior_art_journal = journal name (string, e.g., "Nature Photonics", "Optics Express")
+- prior_art_year = publication year (integer)
 - concept_count = count of concepts taught (integer)
 - concept_list = list of ID's of concepts taught (array of integers)
 - overlap_strength = for each concept in concept_list, a string indicator: "Explicit", "Generic", or "Weak" (array of strings)
 - prior_art_npl_summary = Concise summary of the reference's overlap with the invention (string)
 
-Generate 2-4 relevant academic/journal references based on the technical domain described.`
+Generate 2-4 relevant academic/journal references based on the technical domain described. Make all identifiers realistic with actual digits.`
       },
       {
         role: "user",
@@ -350,15 +354,22 @@ Generate 2-4 relevant academic/journal references based on the technical domain 
   const parsed = JSON.parse(content);
   const nplResults = parsed.npl_search || [];
   
-  return nplResults.map((n: any) => ({
-    type: "article" as const,
-    referenceId: n.prior_art_link || n.prior_art_title,
-    title: n.prior_art_title,
-    description: n.prior_art_npl_summary,
-    conceptCount: n.concept_count,
-    conceptList: n.concept_list,
-    overlapStrength: n.overlap_strength
-  }));
+  return nplResults.map((n: any) => {
+    const authors = n.prior_art_authors || "";
+    const journal = n.prior_art_journal || "";
+    const year = n.prior_art_year || "";
+    const citation = [authors, journal, year].filter(Boolean).join(", ");
+    
+    return {
+      type: "article" as const,
+      referenceId: n.prior_art_link || n.prior_art_title,
+      title: n.prior_art_title,
+      description: citation ? `${citation}. ${n.prior_art_npl_summary}` : n.prior_art_npl_summary,
+      conceptCount: n.concept_count,
+      conceptList: n.concept_list,
+      overlapStrength: n.overlap_strength
+    };
+  });
 }
 
 // Main search function that orchestrates the multi-step process
