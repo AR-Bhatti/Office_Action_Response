@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
@@ -657,6 +657,72 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error searching prior art:", error);
       res.status(500).json({ error: "Failed to search prior art" });
+    }
+  });
+
+  // Concept recommendation (102/103 check) between step 3 and 4: Gemini gemini-3-pro-preview, temp 1
+  app.post("/api/projects/:id/concept-recommendation", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.id);
+      const [analysis, concepts, priorArtRefs, matrixRows] = await Promise.all([
+        storage.getAnalysisByProject(projectId),
+        storage.getConceptsByProject(projectId),
+        storage.getPriorArtByProject(projectId),
+        storage.getMatrixByProject(projectId),
+      ]);
+      if (!analysis) {
+        return res.status(400).json({ error: "No analysis found" });
+      }
+      const selectedRefs = priorArtRefs.filter((r) => r.selected);
+      const refsToUse = selectedRefs.length > 0 ? selectedRefs : priorArtRefs;
+      const chassisLevel2 = await extractChassisLevel2Elements(analysis.contextChassisOutput);
+
+      const conceptOrder = [...concepts].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id - b.id);
+      const cellByRefConcept = new Map<string, { status: string; explanation?: string | null }>();
+      for (const row of matrixRows) {
+        cellByRefConcept.set(`${row.referenceId}-${row.conceptId}`, {
+          status: row.status,
+          explanation: row.explanation,
+        });
+      }
+
+      const headerConcepts = conceptOrder.map((c, i) => `C${i + 1}: ${c.title}`).join(" | ");
+      const matrixLines: string[] = ["Reference | " + headerConcepts];
+      for (const ref of refsToUse) {
+        const cells = conceptOrder.map((c, i) => {
+          const cell = cellByRefConcept.get(`${ref.id}-${c.id}`);
+          const status = cell?.status ?? "unknown";
+          const expl = cell?.explanation?.trim() ? ` (${cell.explanation})` : "";
+          return `${status}${expl}`;
+        });
+        matrixLines.push(`${ref.title} | ` + cells.join(" | "));
+      }
+      const priorArtMatrixText = matrixLines.join("\n");
+
+      const result = await runConceptRecommendation({
+        problemStatement: analysis.problem ?? "",
+        chassisLevel2,
+        coreConcepts: conceptOrder.map((c) => ({ id: c.id, title: c.title, description: c.description ?? undefined })),
+        priorArtMatrixText,
+      });
+
+      await storage.updateAnalysis(projectId, {
+        conceptRecommendation: result.recommendation,
+        conceptRecommendationJustification: result.justification,
+      });
+
+      // Apply recommended concept selection: only recommended concept numbers are selected
+      const recommendedSet = new Set(result.recommendedConceptNumbers);
+      for (let i = 0; i < conceptOrder.length; i++) {
+        const concept = conceptOrder[i];
+        const selected = recommendedSet.has(i + 1);
+        await storage.updateConcept(concept.id, { selected });
+      }
+
+      res.json({ success: true, recommendation: result.recommendation, justification: result.justification });
+    } catch (error) {
+      console.error("Error running concept recommendation:", error);
+      res.status(500).json({ error: "Failed to run concept recommendation" });
     }
   });
 

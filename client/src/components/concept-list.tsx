@@ -16,9 +16,9 @@ interface Concept {
 
 interface ConceptListProps {
   concepts: Concept[];
-  onAdd: (title: string, description?: string) => void;
-  onEdit: (id: number, title: string, description?: string) => void;
-  onDelete: (id: number) => void;
+  onAdd?: (title: string, description?: string) => void;
+  onEdit?: (id: number, title: string, description?: string) => void;
+  onDelete?: (id: number) => void;
   onToggleSelect?: (id: number, selected: boolean) => void;
   showSelection?: boolean;
   className?: string;
@@ -41,7 +41,7 @@ export function ConceptList({
   const [editDescription, setEditDescription] = useState("");
 
   const handleAdd = () => {
-    if (newTitle.trim()) {
+    if (newTitle.trim() && onAdd) {
       onAdd(newTitle.trim(), newDescription.trim() || undefined);
       setNewTitle("");
       setNewDescription("");
@@ -56,7 +56,7 @@ export function ConceptList({
   };
 
   const handleEdit = () => {
-    if (editingId && editTitle.trim()) {
+    if (editingId && editTitle.trim() && onEdit) {
       onEdit(editingId, editTitle.trim(), editDescription.trim() || undefined);
       setEditingId(null);
     }
@@ -127,26 +127,32 @@ export function ConceptList({
                   <p className="text-sm text-muted-foreground mt-1 ml-8">{concept.description}</p>
                 )}
               </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8"
-                  onClick={() => startEdit(concept)}
-                  data-testid={`button-edit-concept-${concept.id}`}
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                  onClick={() => onDelete(concept.id)}
-                  data-testid={`button-delete-concept-${concept.id}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
+              {(onEdit || onDelete) && (
+                <div className="flex items-center gap-1">
+                  {onEdit && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      onClick={() => startEdit(concept)}
+                      data-testid={`button-edit-concept-${concept.id}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                  {onDelete && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      onClick={() => onDelete(concept.id)}
+                      data-testid={`button-delete-concept-${concept.id}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </Card>
@@ -189,7 +195,7 @@ export function ConceptList({
             </div>
           </div>
         </Card>
-      ) : (
+      ) : onAdd ? (
         <Button
           variant="outline"
           className="w-full border-dashed"
@@ -199,7 +205,7 @@ export function ConceptList({
           <Plus className="w-4 h-4 mr-2" />
           Add Core Concept
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -190,6 +190,10 @@ export function ProjectDataView({
   const analysisRecord = analysis as unknown as Record<string, unknown> | null;
   const claimRecord = claimDraft as unknown as Record<string, unknown> | null;
 
+  const conceptRec = (analysisRecord?.conceptRecommendation ?? analysisRecord?.concept_recommendation) as string | undefined;
+  const conceptJust = (analysisRecord?.conceptRecommendationJustification ?? analysisRecord?.concept_recommendation_justification) as string | undefined;
+  const hasConceptRecommendation = conceptRec != null && conceptRec !== "" || conceptJust != null && conceptJust !== "";
+
   return (
     <ScrollArea className="h-full min-w-0">
       <div className="p-4 space-y-2 min-w-0">
@@ -197,7 +201,46 @@ export function ProjectDataView({
           Database-backed fields (user-edited and/or AI-modified). One row per
           table for single-record entities; full tables for lists.
         </p>
-        <Accordion type="multiple" className="w-full" defaultValue={["projects"]}>
+        <Accordion type="multiple" className="w-full" defaultValue={["projects", "concept_recommendation"]}>
+          {hasConceptRecommendation && (
+            <AccordionItem value="concept_recommendation">
+              <AccordionTrigger className="text-sm font-medium">
+                Concept recommendation (102/103)
+              </AccordionTrigger>
+              <AccordionContent className="min-w-0">
+                <Table className="table-fixed w-full">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-[140px] shrink-0">Field</TableHead>
+                      <TableHead className="min-w-0">Value</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell className="font-mono text-xs text-muted-foreground align-top w-[140px] shrink-0">
+                        concept_recommendation
+                      </TableCell>
+                      <TableCell className="align-top text-xs min-w-0 break-words">
+                        <div className="max-h-64 w-full min-w-0 overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
+                          {conceptRec != null && conceptRec !== "" ? conceptRec : "—"}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="font-mono text-xs text-muted-foreground align-top w-[140px] shrink-0">
+                        concept_recommendation_justification
+                      </TableCell>
+                      <TableCell className="align-top text-xs min-w-0 break-words">
+                        <div className="max-h-64 w-full min-w-0 overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
+                          {conceptJust != null && conceptJust !== "" ? conceptJust : "—"}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </AccordionContent>
+            </AccordionItem>
+          )}
           <RecordTable
             title="projects"
             record={projectRecord}
@@ -241,10 +284,12 @@ export function ProjectDataView({
               { key: "elementsClassificationTable", label: "elements_classification_table" },
               { key: "abstractionLadderOutput", label: "abstraction_ladder_output" },
               { key: "contextChassisOutput", label: "context_chassis_output" },
+              { key: "conceptRecommendation", label: "concept_recommendation" },
+              { key: "conceptRecommendationJustification", label: "concept_recommendation_justification" },
               { key: "createdAt", label: "created_at" },
               { key: "updatedAt", label: "updated_at" },
             ]}
-            scrollableFields={new Set(["summary", "problem", "decompositionText", "elementsClassificationTable", "abstractionLadderOutput", "contextChassisOutput"])}
+            scrollableFields={new Set(["summary", "problem", "decompositionText", "elementsClassificationTable", "abstractionLadderOutput", "contextChassisOutput", "conceptRecommendation", "conceptRecommendationJustification"])}
           />
           <ListTable<Concept>
             title="concepts"

@@ -74,6 +74,8 @@ export const inventionAnalysis = pgTable("invention_analysis", {
   elementsClassificationTable: jsonb("elements_classification_table").$type<ElementsClassificationRow[]>(),
   abstractionLadderOutput: text("abstraction_ladder_output"),
   contextChassisOutput: text("context_chassis_output"),
+  conceptRecommendation: text("concept_recommendation"),
+  conceptRecommendationJustification: text("concept_recommendation_justification"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });

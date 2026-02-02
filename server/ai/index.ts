@@ -25,5 +25,8 @@ export {
 export { analyzeReferenceAgainstConcepts } from "./matrix-analysis";
 export type { MatrixAnalysisResult } from "./matrix-analysis";
 
+export { runConceptRecommendation } from "./concept-recommendation";
+export type { ConceptRecommendationInput, ConceptRecommendationResult } from "./concept-recommendation";
+
 export { generateIndependentClaim } from "./claim-generation";
 export type { ClaimGenerationResult } from "./claim-generation";

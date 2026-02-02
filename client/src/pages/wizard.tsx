@@ -14,7 +14,6 @@ import { FileUpload } from "@/components/file-upload";
 import { EditableField } from "@/components/editable-field";
 import { ConceptList } from "@/components/concept-list";
 import { PriorArtMatrix } from "@/components/prior-art-matrix";
-import { ClaimBreadthSelector } from "@/components/claim-breadth-selector";
 import { ClaimEditor } from "@/components/claim-editor";
 import { ProjectDataView } from "@/components/project-data-view";
 import {
@@ -52,6 +51,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   const [isGeneratingClaim, setIsGeneratingClaim] = useState(false);
   const [isSearchingPriorArt, setIsSearchingPriorArt] = useState(false);
   const [isRunningAbstractionLadder, setIsRunningAbstractionLadder] = useState(false);
+  const [isRunningConceptRecommendation, setIsRunningConceptRecommendation] = useState(false);
   const [dataViewOpen, setDataViewOpen] = useState(false);
 
   const { data, isLoading, refetch } = useQuery<ProjectData>({
@@ -224,6 +224,20 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     }
   };
 
+  const runConceptRecommendation = useCallback(async () => {
+    setIsRunningConceptRecommendation(true);
+    try {
+      await apiRequest("POST", `/api/projects/${projectId}/concept-recommendation`);
+      await refetch();
+      toast({ title: "Concept recommendation ready", description: "Review the suggested concepts below" });
+    } catch (error) {
+      toast({ title: "Recommendation failed", description: "Please try again", variant: "destructive" });
+      throw error;
+    } finally {
+      setIsRunningConceptRecommendation(false);
+    }
+  }, [projectId, refetch, toast]);
+
   const goToStep = async (step: number) => {
     let targetStep = step;
     
@@ -274,11 +288,16 @@ export default function WizardPage({ projectId }: { projectId: number }) {
       }
     }
     
+    // When leaving step 3 (Prior Art), run concept recommendation (102/103 check) before step 4
+    if (currentStep === 3 && wantsPriorArt) {
+      await runConceptRecommendation();
+    }
+
     // Skip prior art if not wanted
     if (!wantsPriorArt && nextStep === 3) {
       nextStep = 4;
     }
-    
+
     // Generate claim when moving to step 5
     if (nextStep === 5 && !data?.claimDraft?.claimText) {
       await handleGenerateClaim();
@@ -540,17 +559,23 @@ export default function WizardPage({ projectId }: { projectId: number }) {
               </p>
             </div>
 
-            <ClaimBreadthSelector
-              value={data.project.claimBreadth || "medium"}
-              onChange={(v) => updateProject.mutate({ claimBreadth: v })}
-              recommendation={
-                data.concepts.filter(c => c.selected).length > 3
-                  ? "Consider selecting fewer concepts for a broader claim that's easier to enforce."
-                  : data.concepts.filter(c => c.selected).length === 1
-                    ? "A single concept may result in a very broad claim. Consider adding specificity."
-                    : "Good balance of concepts for a medium-breadth claim."
-              }
-            />
+            {(data.analysis?.conceptRecommendation || data.analysis?.conceptRecommendationJustification) && (
+              <Card className="p-4 border-primary/30 bg-primary/5">
+                <h3 className="font-semibold mb-2 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4" />
+                  AI concept recommendation (102/103 check)
+                </h3>
+                {data.analysis.conceptRecommendation && (
+                  <p className="text-sm mb-2">
+                    <span className="font-medium text-muted-foreground">Recommended concept(s):</span>{" "}
+                    {data.analysis.conceptRecommendation}
+                  </p>
+                )}
+                {data.analysis.conceptRecommendationJustification && (
+                  <p className="text-sm text-muted-foreground">{data.analysis.conceptRecommendationJustification}</p>
+                )}
+              </Card>
+            )}
 
             <div className="space-y-3">
               <Label className="text-sm font-medium">
@@ -558,9 +583,6 @@ export default function WizardPage({ projectId }: { projectId: number }) {
               </Label>
               <ConceptList
                 concepts={data.concepts}
-                onAdd={handleAddConcept}
-                onEdit={handleEditConcept}
-                onDelete={handleDeleteConcept}
                 onToggleSelect={handleToggleConceptSelect}
                 showSelection
               />
@@ -604,10 +626,10 @@ export default function WizardPage({ projectId }: { projectId: number }) {
           {currentStep < 5 ? (
             <Button
               onClick={handleNext}
-              disabled={!canContinue() || isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt}
+              disabled={!canContinue() || isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt || isRunningConceptRecommendation}
               data-testid="button-continue"
             >
-              {(isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt) ? (
+              {(isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt || isRunningConceptRecommendation) ? (
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
               ) : null}
               Continue
