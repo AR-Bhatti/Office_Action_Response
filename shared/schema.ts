@@ -60,6 +60,9 @@ export const insertFileSchema = createInsertSchema(files).omit({
 export type InsertFile = z.infer<typeof insertFileSchema>;
 export type File = typeof files.$inferSelect;
 
+// Elements classification table row (from decomposition output)
+export type ElementsClassificationRow = { component: string; tag: string };
+
 // Invention analysis results
 export const inventionAnalysis = pgTable("invention_analysis", {
   id: serial("id").primaryKey(),
@@ -67,6 +70,10 @@ export const inventionAnalysis = pgTable("invention_analysis", {
   summary: text("summary").notNull().default(""),
   problem: text("problem").notNull().default(""),
   lastAnalyzedFileIds: text("last_analyzed_file_ids"),
+  decompositionText: text("decomposition_text"),
+  elementsClassificationTable: jsonb("elements_classification_table").$type<ElementsClassificationRow[]>(),
+  abstractionLadderOutput: text("abstraction_ladder_output"),
+  contextChassisOutput: text("context_chassis_output"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });

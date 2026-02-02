@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { analyzeDocuments, searchPriorArt, analyzeReferenceAgainstConcepts, generateIndependentClaim } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, analyzeReferenceAgainstConcepts, generateIndependentClaim } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
@@ -13,6 +13,55 @@ import {
   insertPriorArtReferenceSchema,
   insertClaimDraftSchema,
 } from "@shared/schema";
+
+/** Normalize patent_num to the Google Patents publication ID (e.g. US10123456B2). If input is a full URL, extract the ID. */
+function normalizePatentNum(patentNum: string): string {
+  const s = patentNum?.trim() || "";
+  const match = s.match(/patents\.google\.com\/patent\/([^/?#]+)/i) || s.match(/\/patent\/([^/?#]+)/i);
+  return match ? match[1].trim() : s;
+}
+
+/** Fix invalid JSON escape sequences (e.g. LaTeX \mu, \() so JSON.parse succeeds. */
+function fixJsonEscapes(jsonStr: string): string {
+  return jsonStr.replace(/\\(?!["\\\/bfnrt]|u[0-9a-fA-F]{4})/g, "\\\\");
+}
+
+/** Fetch title and description (abstract) from Google Patents for a publication number. We use this so displayed title/description always match the patent number. */
+async function fetchPatentFromGooglePatents(patentNum: string): Promise<{ title: string | null; description: string | null }> {
+  const id = normalizePatentNum(patentNum);
+  const out: { title: string | null; description: string | null } = { title: null, description: null };
+  if (!id) return out;
+  try {
+    const url = `https://patents.google.com/patent/${encodeURIComponent(id)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { "User-Agent": "Mozilla/5.0 (compatible; ClaimDrafting/1.0)" } });
+    if (!res.ok) return out;
+    const html = await res.text();
+
+    const stripSuffix = (s: string): string => {
+      const m = s.match(/\s*-\s*[A-Z0-9]+\s*-\s*Google Patents\s*$/i);
+      return m ? s.slice(0, -m[0].length).trim() : s.trim();
+    };
+    const unescape = (s: string): string =>
+      s.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
+
+    const ogTitle = html.match(/<meta\s+property="og:title"\s+content="([^"]*)"/i);
+    if (ogTitle) out.title = stripSuffix(unescape(ogTitle[1])) || null;
+    if (!out.title) {
+      const titleTag = html.match(/<title>([^<]+)<\/title>/i);
+      if (titleTag) out.title = stripSuffix(unescape(titleTag[1])) || null;
+    }
+
+    const ogDesc = html.match(/<meta\s+property="og:description"\s+content="([^"]*)"/i);
+    if (ogDesc) out.description = unescape(ogDesc[1]).trim().slice(0, 2000) || null;
+    if (!out.description) {
+      const metaDesc = html.match(/<meta\s+name="description"\s+content="([^"]*)"/i);
+      if (metaDesc) out.description = unescape(metaDesc[1]).trim().slice(0, 2000) || null;
+    }
+    return out;
+  } catch {
+    return out;
+  }
+}
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -32,7 +81,17 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  
+  // Log client-side errors to server console so they appear in Cursor terminal
+  app.post("/api/log-error", (req: Request, res: Response) => {
+    const { message, stack, url, componentStack } = req.body || {};
+    console.error("\n[ERROR] Client (browser) error:");
+    if (message) console.error("Message:", message);
+    if (url) console.error("URL:", url);
+    if (stack) console.error("Stack:\n", stack);
+    if (componentStack) console.error("Component stack:\n", componentStack);
+    res.status(204).end();
+  });
+
   // Get all projects
   app.get("/api/projects", async (req: Request, res: Response) => {
     try {
@@ -151,13 +210,6 @@ export async function registerRoutes(
           let content = parseResult.content;
           let parseError = parseResult.error;
           
-          // Log parsing status
-          if (parseResult.success) {
-            console.log(`Successfully parsed ${file.originalname}: ${content.length} chars`);
-          } else {
-            console.warn(`Parse warning for ${file.originalname}: ${parseError}`);
-          }
-          
           return storage.createFile({
             projectId,
             filename: file.filename,
@@ -241,42 +293,107 @@ export async function registerRoutes(
         });
       }
 
-      // Call AI to analyze
-      const analysis = await analyzeDocuments(documentContent, project?.preferredModel || undefined);
+      // Run problem and invention-description prompts in parallel (Gemini 3 Pro, temp 0.3)
+      const [problem, inventionDescription] = await Promise.all([
+        generateProblemBackground(documentContent),
+        generateInventionDescription(documentContent),
+      ]);
 
-      // Store analysis
       const existingAnalysis = await storage.getAnalysisByProject(projectId);
+      let analysis;
       if (existingAnalysis) {
-        await storage.updateAnalysis(projectId, {
-          summary: analysis.summary,
-          problem: analysis.problem,
+        analysis = await storage.updateAnalysis(projectId, {
+          summary: inventionDescription,
+          problem,
           lastAnalyzedFileIds: selectedFiles.map(f => f.id).join(","),
         });
       } else {
-        await storage.createAnalysis({
+        analysis = await storage.createAnalysis({
           projectId,
-          summary: analysis.summary,
-          problem: analysis.problem,
+          summary: inventionDescription,
+          problem,
           lastAnalyzedFileIds: selectedFiles.map(f => f.id).join(","),
         });
       }
 
-      // Delete existing concepts and create new ones
-      await storage.deleteConceptsByProject(projectId);
-      for (let i = 0; i < analysis.concepts.length; i++) {
-        await storage.createConcept({
-          projectId,
-          title: analysis.concepts[i].title,
-          description: analysis.concepts[i].description,
-          selected: true,
-          order: i,
+      // Run decomposition prompt (gemini-3-pro-preview, temp 1). Non-fatal so problem/summary still returned.
+      let decompositionText: string | null = null;
+      let elementsClassificationTable: { component: string; tag: string }[] = [];
+      try {
+        decompositionText = await generateCoreConceptsDecomposition(
+          problem,
+          inventionDescription,
+          documentContent
+        );
+        const { coreConcepts, elementsTable } = await extractStructuredDecomposition(decompositionText);
+        elementsClassificationTable = elementsTable;
+
+        await storage.updateAnalysis(projectId, {
+          decompositionText,
+          elementsClassificationTable: elementsTable.length > 0 ? elementsTable : undefined,
         });
+
+        // Replace project concepts with core concepts from decomposition (editable/deletable/addable in UI)
+        await storage.deleteConceptsByProject(projectId);
+        for (let i = 0; i < coreConcepts.length; i++) {
+          await storage.createConcept({
+            projectId,
+            title: coreConcepts[i].title,
+            description: coreConcepts[i].description ?? null,
+            order: i,
+            selected: true,
+          });
+        }
+      } catch (decompErr) {
+        console.error("Decomposition failed (analysis still saved):", decompErr);
+        await storage.updateAnalysis(projectId, { decompositionText: decompositionText ?? undefined });
       }
 
-      res.json({ success: true });
+      // Return full analysis and fresh concepts so client gets decomposition + table + concepts
+      const fullAnalysis = await storage.getAnalysisByProject(projectId);
+      const concepts = await storage.getConceptsByProject(projectId);
+      res.json({ success: true, analysis: fullAnalysis ?? undefined, concepts });
     } catch (error) {
       console.error("Error analyzing documents:", error);
       res.status(500).json({ error: "Failed to analyze documents" });
+    }
+  });
+
+  // Run abstraction ladder (when leaving Analysis step); saves output to analysis
+  app.post("/api/projects/:id/abstraction-ladder", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.id);
+      const project = await storage.getProject(projectId);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      const [analysis, concepts, files] = await Promise.all([
+        storage.getAnalysisByProject(projectId),
+        storage.getConceptsByProject(projectId),
+        storage.getFilesByProject(projectId),
+      ]);
+      const selectedFiles = files.filter((f) => f.selected);
+      if (selectedFiles.length === 0) {
+        return res.status(400).json({ error: "No files selected" });
+      }
+      let documentContent = "";
+      for (const file of selectedFiles) {
+        if (file.content && !file.content.startsWith("[Could not extract") && !file.content.startsWith("[Unsupported")) {
+          documentContent += `\n\n--- ${file.originalName} ---\n${file.content}`;
+        }
+      }
+      const output = await runAbstractionLadder(
+        analysis?.problem ?? "",
+        concepts.map((c) => ({ title: c.title, description: c.description ?? undefined })),
+        documentContent.trim() || "(No document content)"
+      );
+      await storage.updateAnalysis(projectId, { abstractionLadderOutput: output });
+      const contextChassisOutput = await runContextChassis(output);
+      const updated = await storage.updateAnalysis(projectId, { contextChassisOutput: contextChassisOutput || undefined });
+      res.json({ success: true, analysis: updated ?? undefined });
+    } catch (error) {
+      console.error("Error running abstraction ladder:", error);
+      res.status(500).json({ error: "Failed to run abstraction ladder" });
     }
   });
 
@@ -354,82 +471,167 @@ export async function registerRoutes(
     }
   });
 
-  // Search prior art - multi-step process
+  // Prior art search: single prompt only (runPriorArtSearchSingle), via Gemini gemini-3-pro-preview, temp 1. No search plan; do not use prior-art-search.ts searchPriorArt.
   app.post("/api/projects/:id/prior-art/search", async (req: Request, res: Response) => {
     try {
       const projectId = parseInt(req.params.id);
-      const analysis = await storage.getAnalysisByProject(projectId);
-      const concepts = await storage.getConceptsByProject(projectId);
-      
+      const [analysis, concepts] = await Promise.all([
+        storage.getAnalysisByProject(projectId),
+        storage.getConceptsByProject(projectId),
+      ]);
       if (!analysis) {
         return res.status(400).json({ error: "No analysis found" });
       }
-
-      const project = await storage.getProject(projectId);
-      
-      // Use the new multi-step search with concept details
-      const result = await searchPriorArt(
-        analysis.summary,
-        concepts.map(c => ({ id: c.id, title: c.title, description: c.description || undefined })),
-        project?.preferredModel || undefined
+      const chassisLevel2 = await extractChassisLevel2Elements(analysis.contextChassisOutput);
+      const raw = await runPriorArtSearchSingle(
+        concepts.map((c) => ({ id: c.id, title: c.title, description: c.description ?? undefined })),
+        chassisLevel2,
+        analysis.problem ?? "",
+        analysis.summary ?? ""
       );
 
-      // Create references with concept overlap data already computed
-      for (const ref of result.references) {
-        const priorArt = await storage.createPriorArtReference({
-          projectId,
-          referenceType: ref.type,
-          referenceId: ref.referenceId,
-          title: ref.title,
-          description: ref.description,
-          selected: true,
-        });
+      // Parse ## Structured data JSON block, or fallback: any JSON object with "references" and "matrix"
+      const debugPriorArt = process.env.DEBUG_PRIOR_ART;
+      if (debugPriorArt) console.debug("[prior-art] Raw response length:", raw.length);
 
-        // Map overlap strength to matrix status
-        const overlapToStatus = (strength: string): "taught" | "partially_taught" | "not_taught" => {
-          if (strength === "Explicit") return "taught";
-          if (strength === "Generic") return "partially_taught";
-          return "not_taught";
-        };
-
-        // Create matrix entries based on concept_list and overlap_strength from search
-        if (ref.conceptList && ref.overlapStrength) {
-          for (let i = 0; i < ref.conceptList.length; i++) {
-            const conceptId = ref.conceptList[i];
-            const strength = ref.overlapStrength[i] || "Weak";
-            const concept = concepts.find(c => c.id === conceptId);
-            
-            if (concept) {
-              await storage.createMatrixEntry({
-                projectId,
-                referenceId: priorArt.id,
-                conceptId: concept.id,
-                status: overlapToStatus(strength),
-                explanation: `${strength} overlap identified during prior art search`,
-              });
+      const structuredMatch = raw.match(/##\s*Structured\s*data\s*[\s\S]*?```(?:json)?\s*([\s\S]*?)```/i)
+        || raw.match(/##\s*Structured\s*data\s*\n([\s\S]*?)(?=\n##|$)/i);
+      let jsonStr = structuredMatch ? (structuredMatch[1] || structuredMatch[0]).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim() : "";
+      let parseSource = "";
+      if (jsonStr) {
+        parseSource = "## Structured data";
+      } else {
+        const jsonBlock = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (jsonBlock) {
+          jsonStr = (jsonBlock[1] || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+          parseSource = "first code block";
+        }
+      }
+      if (!jsonStr) {
+        const codeBlocks = raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi);
+        for (const m of codeBlocks) {
+          const block = (m[1] || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+          try {
+            const obj = JSON.parse(block) as { references?: unknown[]; matrix?: unknown[] };
+            if (Array.isArray(obj?.references) && Array.isArray(obj?.matrix)) {
+              jsonStr = block;
+              parseSource = "code block scan (references+matrix)";
+              break;
             }
+          } catch {
+            /* skip */
           }
         }
+      }
 
-        // Create "not_taught" entries for concepts not in the list
+      if (debugPriorArt) {
+        console.debug("[prior-art] Parse source:", parseSource || "(none)");
+        console.debug("[prior-art] JSON extracted:", jsonStr ? `${jsonStr.length} chars` : "no");
+      }
+
+      let references: { patent_num: string; title: string; description: string }[] = [];
+      let matrix: { ref_idx: number; concept_idx: number; status: string; explanation: string }[] = [];
+      let parseError: unknown = null;
+      if (jsonStr) {
+        const jsonToParse = fixJsonEscapes(jsonStr);
+        try {
+          const parsed = JSON.parse(jsonToParse) as {
+            references?: { patent_num?: string; title?: string; description?: string }[];
+            matrix?: { ref_idx?: number; concept_idx?: number; status?: string; explanation?: string }[];
+          };
+          references = Array.isArray(parsed.references)
+            ? parsed.references
+                .filter((r) => r && (r.patent_num != null || r.title != null))
+                .map((r) => ({
+                  patent_num: String(r.patent_num ?? r.title ?? ""),
+                  title: String(r.title ?? r.patent_num ?? ""),
+                  description: r.description ? String(r.description) : "",
+                }))
+            : [];
+          matrix = Array.isArray(parsed.matrix)
+            ? parsed.matrix
+                .filter((m) => m && typeof m.ref_idx === "number" && typeof m.concept_idx === "number")
+                .map((m) => ({
+                  ref_idx: Number(m.ref_idx),
+                  concept_idx: Number(m.concept_idx),
+                  status: String(m.status ?? "no").toLowerCase(),
+                  explanation: m.explanation ? String(m.explanation) : "",
+                }))
+            : [];
+          if (debugPriorArt) {
+            console.debug("[prior-art] Parsed references:", references.length, "matrix rows:", matrix.length);
+          }
+        } catch (parseErr) {
+          if (debugPriorArt) console.debug("[prior-art] JSON.parse failed:", parseErr);
+          parseError = parseErr;
+        }
+      }
+
+      if (references.length === 0 && raw.length > 200) {
+        console.warn("[prior-art] No references parsed. Response length:", raw.length, "Parse source:", parseSource || "none", "JSON length:", jsonStr?.length ?? 0);
+        if (parseError) console.warn("[prior-art] JSON parse error:", parseError);
+        console.warn("[prior-art] Full response:\n---\n" + raw + "\n---");
+      }
+
+      await storage.deleteMatrixByProject(projectId);
+      await storage.deletePriorArtReferencesByProject(projectId);
+
+      const statusMap: Record<string, "taught" | "partially_taught" | "not_taught"> = {
+        yes: "taught",
+        partially: "partially_taught",
+        no: "not_taught",
+      };
+      const createdRefs: { id: number }[] = [];
+      const patentNums = references.map((r) => normalizePatentNum(r.patent_num));
+      const fetched = await Promise.all(patentNums.map((id) => fetchPatentFromGooglePatents(id)));
+      for (let i = 0; i < references.length; i++) {
+        const ref = references[i];
+        const patentNum = patentNums[i];
+        const { title: fetchedTitle, description: fetchedDesc } = fetched[i] ?? {};
+        const title = fetchedTitle ?? ref.title ?? patentNum;
+        const description = fetchedDesc ?? ref.description ?? undefined;
+        const priorArt = await storage.createPriorArtReference({
+          projectId,
+          referenceType: "patent",
+          referenceId: patentNum,
+          title,
+          description: description || undefined,
+          selected: true,
+        });
+        createdRefs.push({ id: priorArt.id });
+      }
+      const seen = new Set<string>();
+      for (const cell of matrix) {
+        const refId = createdRefs[cell.ref_idx]?.id;
+        const concept = concepts[cell.concept_idx];
+        if (refId != null && concept) {
+          seen.add(`${refId}-${concept.id}`);
+          const status = statusMap[cell.status] || "not_taught";
+          await storage.createMatrixEntry({
+            projectId,
+            referenceId: refId,
+            conceptId: concept.id,
+            status,
+            explanation: cell.explanation || undefined,
+          });
+        }
+      }
+      for (let r = 0; r < createdRefs.length; r++) {
         for (const concept of concepts) {
-          if (!ref.conceptList?.includes(concept.id)) {
+          const refId = createdRefs[r].id;
+          if (!seen.has(`${refId}-${concept.id}`)) {
             await storage.createMatrixEntry({
               projectId,
-              referenceId: priorArt.id,
+              referenceId: refId,
               conceptId: concept.id,
               status: "not_taught",
-              explanation: "No overlap identified during prior art search",
+              explanation: "No assessment in prior art search output",
             });
           }
         }
       }
 
-      res.json({ 
-        success: true,
-        searchPlan: result.searchPlan,
-        referenceCount: result.references.length
-      });
+      res.json({ success: true, referenceCount: createdRefs.length });
     } catch (error) {
       console.error("Error searching prior art:", error);
       res.status(500).json({ error: "Failed to search prior art" });

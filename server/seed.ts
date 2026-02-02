@@ -10,20 +10,13 @@ export async function seedDatabase() {
     const project1 = existingProjects.find(p => p.name === "Vibration Dampening System");
     if (project1 && project1.currentStep !== 5) {
       await db.update(projects).set({ currentStep: 5 }).where(eq(projects.id, project1.id));
-      console.log("Repaired Vibration Dampening System step to 5");
     }
-    
     const project2 = existingProjects.find(p => p.name === "Smart Irrigation Controller");
     if (project2 && project2.currentStep !== 2) {
       await db.update(projects).set({ currentStep: 2 }).where(eq(projects.id, project2.id));
-      console.log("Repaired Smart Irrigation Controller step to 2");
     }
-    
-    console.log("Database already seeded, checked for step repairs...");
     return;
   }
-
-  console.log("Seeding database with example data...");
 
   // Create sample project 1 - Complete project at final step
   const [project1] = await db.insert(projects).values({
@@ -150,5 +143,4 @@ export async function seedDatabase() {
     wantsPriorArt: false,
   });
 
-  console.log("Database seeded successfully!");
 }

@@ -131,11 +131,6 @@ async function parseDocx(buffer: Buffer): Promise<ParseResult> {
       };
     }
     
-    // Log any warnings
-    if (result.messages && result.messages.length > 0) {
-      console.log("Mammoth warnings:", result.messages);
-    }
-    
     return {
       content: result.value,
       success: true

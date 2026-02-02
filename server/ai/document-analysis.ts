@@ -1,0 +1,388 @@
+/**
+ * Document analysis: only the Existing Problem prompt runs after Upload Documents.
+ * No State of the Art (foundational basis) or concepts are generated here.
+ * Uses GOOGLE_API_KEY and @google/genai (no Replit / AI_INTEGRATIONS_* required).
+ */
+
+/** Prompt used after Upload Documents: background/problem only, Gemini, temp 0.3. */
+const BACKGROUND_PROBLEM_INSTRUCTION = `Based on "invention" below, public information, and academic / scientific publications explain the background of the problem and challenges with existing approaches. Do not mention the actual invention in your response. Also, do not begin with "The background of the problem." Instead, just start describing the problem. Your response should be a single, concise paragraph. Return the response in English language.`;
+
+/** Prompt used after Upload Documents: invention description, Gemini, temp 0.3. Run in parallel with problem prompt. */
+const INVENTION_DESCRIPTION_INSTRUCTION = `Based on "invention" below, explain the technical features of the invention. Do not begin with "The Invention is." Instead, just start explaining the invention. Do not use marketing language, just explain in clear, straightforward terms. Your response should be a single, concise paragraph. Return the response in English language.`;
+
+async function callGemini(prompt: string, temperature = 0.3): Promise<string> {
+  const apiKey = process.env.GOOGLE_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "Analysis step requires GOOGLE_API_KEY. Get a key at https://aistudio.google.com/apikey and add it to .env"
+    );
+  }
+  const { GoogleGenAI } = await import("@google/genai");
+  const genai = new GoogleGenAI({ apiKey });
+  const response = await genai.models.generateContent({
+    model: "gemini-3-pro-preview",
+    contents: prompt,
+    config: { temperature },
+  });
+  const content = response.text?.trim();
+  if (!content) throw new Error("No response from Gemini");
+  return content;
+}
+
+/** Calls Gemini with Google Search grounding. Use for prior art so the model can find real patent publication numbers. */
+async function callGeminiWithWebSearch(prompt: string, temperature: number): Promise<string> {
+  const apiKey = process.env.GOOGLE_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "Prior art search requires GOOGLE_API_KEY. Get a key at https://aistudio.google.com/apikey and add it to .env"
+    );
+  }
+  const { GoogleGenAI } = await import("@google/genai");
+  const genai = new GoogleGenAI({ apiKey });
+  const response = await genai.models.generateContent({
+    model: "gemini-3-pro-preview",
+    contents: prompt,
+    config: { temperature, tools: [{ googleSearch: {} }] },
+  });
+  const content = response.text?.trim();
+  if (!content) throw new Error("No response from Gemini");
+  return content;
+}
+
+/** Calls Perplexity Chat Completions (web-grounded). Use for prior art so results use live search via Perplexity, not training data. */
+async function callPerplexity(prompt: string, temperature = 0.3): Promise<string> {
+  const apiKey = process.env.PERPLEXITY_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "Prior art search requires PERPLEXITY_API_KEY. Get a key at https://www.perplexity.ai/settings/api and add it to .env"
+    );
+  }
+  if (process.env.DEBUG_PRIOR_ART) {
+    console.debug("[prior-art] Calling Perplexity, prompt length:", prompt.length);
+  }
+  const res = await fetch("https://api.perplexity.ai/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "sonar",
+      messages: [{ role: "user", content: prompt }],
+      temperature,
+      max_tokens: 8192,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    if (process.env.DEBUG_PRIOR_ART) console.debug("[prior-art] Perplexity error body:", err.slice(0, 500));
+    throw new Error(`Perplexity API error ${res.status}: ${err || res.statusText}`);
+  }
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number } };
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (process.env.DEBUG_PRIOR_ART) {
+    console.debug("[prior-art] Perplexity OK, response length:", content?.length ?? 0, "tokens:", data.usage?.total_tokens ?? "?");
+  }
+  if (!content) throw new Error("No response from Perplexity");
+  return content;
+}
+
+/**
+ * Generates the Existing Problem text from selected invention documents using Gemini.
+ * Used when moving from Upload Documents to Analysis; runs in parallel with generateInventionDescription.
+ */
+export async function generateProblemBackground(documentContent: string): Promise<string> {
+  const prompt = `${BACKGROUND_PROBLEM_INSTRUCTION}\n\nInvention:\n\n${documentContent}`;
+  return callGemini(prompt);
+}
+
+/**
+ * Generates the Invention Description (technical features) from selected invention documents using Gemini.
+ * Used when moving from Upload Documents to Analysis; runs in parallel with generateProblemBackground.
+ */
+export async function generateInventionDescription(documentContent: string): Promise<string> {
+  const prompt = `${INVENTION_DESCRIPTION_INSTRUCTION}\n\nInvention:\n\n${documentContent}`;
+  return callGemini(prompt);
+}
+
+/** Decomposition task: run after problem and invention description, before Analysis page is shown. Temp 1. */
+const DECOMPOSITION_TASK = `Task: Decompose the invention described in the documents_summary into a set of core concepts using the process below.
+
+Process: 
+Step 1: List All Components: Go through the disclosure line-by-line. List every physical component, method step, or functional module mentioned.
+
+Step 2: Tag Each Component: Assign one of the following tags to each item in your list:
+	- [Essential]: The invention simply cannot work without this (e.g., the engine in a car)
+	- [Novel]: This feature appears to be the "secret sauce" that is different from the status quo. (Note: A feature can be both Essential and Novel).
+	- [Context]: Necessary for the setting but not the invention itself (e.g., the road for a car tire patent).
+	- [Embodiment]: A specific version or flavor of a feature (e.g., "Red LED" when "Light Source" is the concept).
+
+Step 3: The "Eraser Test": For every [Essential] or [Novel] feature, mentally "erase" it from the invention. Does the invention still solve the problem identified in Phase 1?
+	- If **YES**: Demote the feature to [Embodiment] or [Optional].
+	- If **NO**: It is a Core Concept.
+
+Step 4: Re-generate the table from step 2, with every component listed as either Essential, Novel, Context, Embodiment, or Optional based on the results of the Eraser test.
+Step 5: Generate the invention's core concepts
+
+OUTPUTS:
+Core Concepts list with description / explanation
+Table from step 4`;
+
+/**
+ * Runs the core-concepts decomposition prompt (gemini-3-pro-preview, temp 1).
+ * Call after problem and invention description are available; uses them plus document content.
+ */
+export async function generateCoreConceptsDecomposition(
+  problemStatement: string,
+  inventionDescription: string,
+  documentContent: string
+): Promise<string> {
+  const prompt = `${DECOMPOSITION_TASK}
+
+The inputs should be:
+
+Problem Statement:
+${problemStatement}
+
+Invention Description:
+${inventionDescription}
+
+Invention Documents:
+${documentContent}`;
+
+  return callGemini(prompt, 1);
+}
+
+/** Structured output from decomposition: core concepts and elements classification table. */
+export type CoreConceptFromDecomposition = { title: string; description?: string };
+export type ElementsTableRow = { component: string; tag: string };
+
+const EXTRACT_STRUCTURED_PROMPT = `You are given a decomposition output from an invention analysis. Extract exactly two things as a single JSON object:
+
+1. coreConcepts: an array of objects, each with "title" (string) and "description" (string, optional). These are the invention's core concepts from the decomposition (Step 5 / Core Concepts list). Include every core concept with a short title and its description or explanation.
+
+2. elementsTable: an array of objects, each with "component" (string) and "tag" (string). The tag must be exactly one of: Essential, Novel, Context, Embodiment, Optional. These are from the elements classification table (Step 4). Include every row: component name and its tag.
+
+Return ONLY valid JSON, no markdown or other text. Example format:
+{"coreConcepts":[{"title":"...","description":"..."}],"elementsTable":[{"component":"...","tag":"Essential"}]}
+
+Decomposition output to parse:
+`;
+
+/**
+ * Extracts core concepts and elements classification table from decomposition text using Gemini.
+ * Returns empty arrays if extraction fails.
+ */
+export async function extractStructuredDecomposition(
+  decompositionText: string
+): Promise<{ coreConcepts: CoreConceptFromDecomposition[]; elementsTable: ElementsTableRow[] }> {
+  if (!decompositionText?.trim()) {
+    return { coreConcepts: [], elementsTable: [] };
+  }
+  try {
+    const raw = await callGemini(EXTRACT_STRUCTURED_PROMPT + decompositionText, 0.2);
+    const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const parsed = JSON.parse(jsonStr) as {
+      coreConcepts?: { title?: string; description?: string }[];
+      elementsTable?: { component?: string; tag?: string }[];
+    };
+    const coreConcepts: CoreConceptFromDecomposition[] = Array.isArray(parsed.coreConcepts)
+      ? parsed.coreConcepts
+          .filter((c) => c && typeof c.title === "string")
+          .map((c) => ({ title: String(c.title).trim(), description: c.description ? String(c.description).trim() : undefined }))
+      : [];
+    const validTags = new Set(["Essential", "Novel", "Context", "Embodiment", "Optional"]);
+    const elementsTable: ElementsTableRow[] = Array.isArray(parsed.elementsTable)
+      ? parsed.elementsTable
+          .filter((r) => r && typeof r.component === "string")
+          .map((r) => ({
+            component: String(r.component).trim(),
+            tag: validTags.has(String(r.tag).trim()) ? String(r.tag).trim() : "Optional",
+          }))
+      : [];
+    return { coreConcepts, elementsTable };
+  } catch {
+    return { coreConcepts: [], elementsTable: [] };
+  }
+}
+
+/** Abstraction ladder process: run when leaving Analysis step (regardless of prior art). */
+const ABSTRACTION_LADDER_TASK = `Process:
+
+Step 1: Break each Core Concept down into its raw physical or logical components. Do not worry about flow yet; just list the parts.
+Example scenario: The Core Concept is "Unlocking a door using facial recognition on an iPhone."
+Deconstruction List:
+- iPhone 15 Pro Max
+- Front-facing TrueDepth Camera
+- Infrared dot projector
+- User's face
+- Neural Engine processor
+- Matching algorithm
+- Solenoid lock on the door
+- Bluetooth signal to the lock
+
+Step 2: Look at your Deconstruction List and compare it against the Problem_Statement. For each item, answer the question: "If I remove this element, is the Problem still solved?" Keep only the elements that are necessary to solve the problem (surviving elements). The rest are discarded.
+
+Step 3: Take the surviving elements from Step 2 and move each of them up the "Ladder of Abstraction" as needed.
+Goal: Find the highest level of abstraction that is still enabled by the disclosure.
+Abstraction Ladder Example:
+- Original Term (Inventor Speak): iPhone 15
+- Level 1 (Too Narrow): Smartphone
+- Level 2 (The Sweet Spot): Mobile Computing Device
+- Level 3 (Too Broad/Abstract): Electronic Thing
+
+OUTPUTS:
+1. A table of surviving elements with columns: original terminology, Level 1 abstracted term, Level 2 abstracted term, Level 3 abstracted term.
+2. A table of elements discarded in Step 2 (with the element name and optionally a brief reason).
+
+Present both tables clearly. Use the disclosure (Documents Summary) to justify the abstraction levels. Return the response in English.`;
+
+/**
+ * Runs the abstraction ladder prompt using current core concepts, problem statement, and documents.
+ * Called when the user leaves the Analysis step (Continue). Saves output to analysis.abstractionLadderOutput.
+ */
+export async function runAbstractionLadder(
+  problemStatement: string,
+  coreConcepts: { title: string; description?: string | null }[],
+  documentContent: string
+): Promise<string> {
+  const conceptsText = coreConcepts
+    .map((c) => `- ${c.title}${c.description ? `: ${c.description}` : ""}`)
+    .join("\n");
+  const prompt = `${ABSTRACTION_LADDER_TASK}
+
+The inputs are:
+
+Core Concepts:
+${conceptsText || "(None listed)"}
+
+Problem Statement:
+${problemStatement || "(None provided)"}
+
+Documents Summary:
+${documentContent}`;
+  return callGemini(prompt, 1);
+}
+
+/** Context chassis process: run after abstraction ladder. Uses only Table 1 (surviving elements) from abstraction ladder output. */
+const CONTEXT_CHASSIS_TASK = `Process:
+
+Step 1: List all the elements from the elements table that are "context". Do not include the invention itself. Only list the things the invention touches or sits inside.
+
+Step 2: Organize your Context list into three levels of hierarchy (Small, Medium, Large). This helps us find the "Goldilocks" zone for the claim.
+
+- Level 1: The Essential Unit (The "Atom")
+  - Definition: The smallest distinct entity that embodies the core invention. It is the thing itself, stripped of its surroundings.
+  - The "Trade" Test: Can this be synthesized, coded, or manufactured and transferred to another party as a standalone item?
+  - Examples:
+    - Hardware: A gear, a phase mask, a fastener.
+    - Software: A data structure, a specific algorithm, a computer-readable medium.
+    - Bio/Chem: A specific molecule, a peptide sequence, a novel compound.
+
+- Level 2: The Functional Integration (The "Module")
+  - Definition: The immediate environment required for the Essential Unit to perform its primary function. It is the "mixture" or "assembly" where the magic happens.
+  - The "Interface" Test: What does the Essential Unit plug into, react with, or compile within?
+  - Examples:
+    - Hardware: A gearbox, an optical train, a circuit board.
+    - Software: A processor configured to execute instructions, a graphical user interface (GUI).
+    - Bio/Chem: A pharmaceutical composition (pill/cream), a vector, a reaction mixture.
+
+- Level 3: The Ultimate Application (The "End Game")
+  - Definition: The final commercial product, system, or method that solves the high-level problem.
+  - The "Customer" Test: What is the name of the final solution sold to the end-user?
+  - Examples:
+    - Hardware: A vehicle, a microscope, a smartphone.
+    - Software: A cloud computing system, an autonomous driving control system.
+    - Bio/Chem: A method of treating diabetes, a diagnostic kit, a vaccine regimen.
+
+OUTPUTS:
+A "Chassis" for each of the three levels (Level 1: Essential Unit, Level 2: Functional Integration, Level 3: Ultimate Application). Present each chassis clearly with the elements and justification. Return the response in English.`;
+
+const CONTEXT_CHASSIS_INPUT_NOTE = `The following text is the output from the abstraction ladder step. It contains two tables. Use ONLY the first table (Surviving Elements with original terminology and Level 1, 2, 3 abstracted terms). Ignore the second table (Discarded Elements). Base your context list and three chassis levels on the surviving elements table and the definitions above.`;
+
+/**
+ * Runs the context chassis prompt (gemini-3-pro-preview, temp 1) using only Table 1 (surviving elements) from the abstraction ladder output.
+ * Called immediately after the abstraction ladder when the user leaves the Analysis step. Saves the 3 chassis levels to analysis.contextChassisOutput.
+ */
+export async function runContextChassis(abstractionLadderOutput: string): Promise<string> {
+  if (!abstractionLadderOutput?.trim()) {
+    return "";
+  }
+  const prompt = `${CONTEXT_CHASSIS_TASK}
+
+${CONTEXT_CHASSIS_INPUT_NOTE}
+
+Elements Table (abstraction ladder output — use only the surviving elements table):
+${abstractionLadderOutput}`;
+  return callGemini(prompt, 1);
+}
+
+/** Prior art search: single Gemini prompt with Google Search. Model returns narrative + references matrix as JSON; we fetch title/description from Google Patents and link by patent_num. */
+const PRIOR_ART_TASK = `Use web search to find real patent publication numbers. Search ONLY on patents.google.com. Do not use other patent databases or technical sources—only patents.google.com. Then:
+
+Step 1: Conduct an exhaustive, jurisdiction-agnostic prior art search on patents.google.com to find the patents that teach all or most of the core_concepts listed below. Use the invention summary for context. Extract real publication numbers from patents.google.com (e.g. US10123456B2, EP1234567A1, WO2020123456A1).
+
+Step 2: Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the core_concepts below. If there is a tie, compare the invention_summary to the similar patent claims and rank the more similar result higher.
+
+Step 3: Compile those results in a references_matrix with columns for each of the core concepts and rows for each search result. Each cell should say whether the patent teaches the concept (yes, partially, no) and an explanation. Use the chassis and the problem statement to help inform your assessment.
+
+Output:
+References matrix.
+
+At the end of your response, include ## Structured data and then a JSON code block (\`\`\`json ... \`\`\`) with exactly this shape so it can be parsed:
+{"references": [{"patent_num": "US10123456B2"}], "matrix": [{"ref_idx": 0, "concept_idx": 0, "status": "yes"|"partially"|"no", "explanation": "string"}]}
+- references: array of objects. Every entry MUST include "patent_num" with the exact publication number (e.g. US10123456B2, EP1234567A1, WO2020123456A1). Do not omit or abbreviate patent numbers—they are used to link to each patent in the table. Order = relevance order = matrix row order (ref_idx 0 = references[0]).
+- matrix: one object per cell (ref_idx, concept_idx, status, explanation). Include every reference and every concept. Return in English. The \`\`\`json block is required.`;
+
+/**
+ * Runs the single prior art search prompt (gemini-3-pro-preview, temp 1).
+ * Inputs: core concepts (numbered), chassis (Level 2 elements only from context_chassis_output), problem statement, invention summary.
+ * Returns raw response text; parse the ## Structured data JSON block to get references and matrix for DB.
+ */
+export async function runPriorArtSearchSingle(
+  coreConcepts: { id: number; title: string; description?: string | null }[],
+  chassisLevel2Text: string,
+  problemStatement: string,
+  inventionSummary: string
+): Promise<string> {
+  const conceptsText = coreConcepts
+    .map((c, i) => `${i + 1}. ${c.title}${c.description ? `: ${c.description}` : ""}`)
+    .join("\n");
+  const prompt = `${PRIOR_ART_TASK}
+
+Core Concepts:
+${conceptsText || "(None listed)"}
+
+Chassis:
+${chassisLevel2Text || "(None provided)"}
+
+Problem Statement:
+${problemStatement || "(None provided)"}
+
+Invention Summary:
+${inventionSummary || "(None provided)"}`;
+  return callGeminiWithWebSearch(prompt, 1);
+}
+
+/** Prompt to extract Level 2 chassis (elements list only) from context chassis output for prior art input. */
+const EXTRACT_CHASSIS_LEVEL2_PROMPT = `From the following context chassis output, extract only the Level 2 (Functional Integration / Module) section. Include only the elements list from that section—no definitions, justification, or explanation. Return just that list, plain text, nothing else.
+
+Context chassis output:
+`;
+
+/**
+ * Extracts Level 2 chassis (elements list only) from context chassis output using Gemini.
+ * Used as input to the prior art search prompt. Returns "" if input is empty or extraction fails.
+ */
+export async function extractChassisLevel2Elements(
+  contextChassisOutput: string | null | undefined
+): Promise<string> {
+  if (!contextChassisOutput?.trim()) return "";
+  try {
+    const prompt = EXTRACT_CHASSIS_LEVEL2_PROMPT + contextChassisOutput.trim();
+    const response = await callGemini(prompt, 0.2);
+    return response?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}

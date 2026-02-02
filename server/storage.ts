@@ -46,6 +46,7 @@ export interface IStorage {
   createPriorArtReference(data: InsertPriorArtReference): Promise<PriorArtReference>;
   updatePriorArtReference(id: number, data: Partial<InsertPriorArtReference>): Promise<PriorArtReference | undefined>;
   deletePriorArtReference(id: number): Promise<void>;
+  deletePriorArtReferencesByProject(projectId: number): Promise<void>;
 
   // Prior Art Matrix
   getMatrixByProject(projectId: number): Promise<PriorArtMatrixType[]>;
@@ -182,6 +183,10 @@ export class DatabaseStorage implements IStorage {
 
   async deletePriorArtReference(id: number): Promise<void> {
     await db.delete(priorArtReferences).where(eq(priorArtReferences.id, id));
+  }
+
+  async deletePriorArtReferencesByProject(projectId: number): Promise<void> {
+    await db.delete(priorArtReferences).where(eq(priorArtReferences.projectId, projectId));
   }
 
   // Prior Art Matrix

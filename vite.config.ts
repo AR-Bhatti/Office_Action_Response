@@ -32,9 +32,11 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    allowedHosts: ["localhost", "127.0.0.1"],
     fs: {
-      strict: true,
-      deny: ["**/.*"],
+      strict: false,
+      // Allow serving app; only deny sensitive dotfiles in project root
+      deny: [".env", ".env.*", "*.pem"],
     },
   },
 });

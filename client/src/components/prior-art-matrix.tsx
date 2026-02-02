@@ -246,9 +246,20 @@ export function PriorArtMatrix({
                           <div className="flex items-center gap-2">
                             <ReferenceIcon type={ref.referenceType} />
                             {ref.referenceId && (
-                              <span className="text-primary font-medium text-sm">
-                                {ref.referenceId}
-                              </span>
+                              ref.referenceType === "patent" ? (
+                                <a
+                                  href={ref.referenceId.startsWith("http") ? ref.referenceId : `https://patents.google.com/patent/${encodeURIComponent(ref.referenceId)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary font-medium text-sm hover:underline"
+                                >
+                                  {ref.referenceId}
+                                </a>
+                              ) : (
+                                <span className="text-primary font-medium text-sm">
+                                  {ref.referenceId}
+                                </span>
+                              )
                             )}
                           </div>
                           <p className="text-sm text-muted-foreground mt-0.5 line-clamp-1">

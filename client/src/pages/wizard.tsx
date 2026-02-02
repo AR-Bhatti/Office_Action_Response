@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles, BrainCircuit } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles, BrainCircuit, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -16,6 +16,13 @@ import { ConceptList } from "@/components/concept-list";
 import { PriorArtMatrix } from "@/components/prior-art-matrix";
 import { ClaimBreadthSelector } from "@/components/claim-breadth-selector";
 import { ClaimEditor } from "@/components/claim-editor";
+import { ProjectDataView } from "@/components/project-data-view";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Project, File, InventionAnalysis, Concept, PriorArtReference, PriorArtMatrix as PriorArtMatrixType, ClaimDraft } from "@shared/schema";
 
@@ -44,6 +51,8 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isGeneratingClaim, setIsGeneratingClaim] = useState(false);
   const [isSearchingPriorArt, setIsSearchingPriorArt] = useState(false);
+  const [isRunningAbstractionLadder, setIsRunningAbstractionLadder] = useState(false);
+  const [dataViewOpen, setDataViewOpen] = useState(false);
 
   const { data, isLoading, refetch } = useQuery<ProjectData>({
     queryKey: ["/api/projects", projectId],
@@ -140,19 +149,54 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     await refetch();
   }, [projectId, refetch]);
 
-  const handleAnalyzeDocuments = async () => {
+  /** Runs analysis only (POST /analyze, refetch). Does not change currentStep. */
+  const runAnalysis = useCallback(async () => {
     setIsAnalyzing(true);
     try {
-      await apiRequest("POST", `/api/projects/${projectId}/analyze`);
+      const res = await fetch(`/api/projects/${projectId}/analyze`, { method: "POST", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      const json = (await res.json()) as { success: boolean; analysis?: ProjectData["analysis"]; concepts?: ProjectData["concepts"] };
+      if (json.analysis || json.concepts) {
+        queryClient.setQueryData<ProjectData>(["/api/projects", projectId], (prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(json.analysis != null && { analysis: json.analysis }),
+                ...(json.concepts != null && { concepts: json.concepts }),
+              }
+            : prev
+        );
+      }
       await refetch();
-      await updateProject.mutateAsync({ currentStep: 2 });
       toast({ title: "Analysis complete", description: "Your documents have been analyzed" });
     } catch (error) {
       toast({ title: "Analysis failed", description: "Please try again", variant: "destructive" });
     } finally {
       setIsAnalyzing(false);
     }
-  };
+  }, [projectId, refetch, queryClient]);
+
+  const handleAnalyzeDocuments = useCallback(async () => {
+    await runAnalysis();
+    await updateProject.mutateAsync({ currentStep: 2 });
+  }, [runAnalysis, updateProject]);
+
+  const hasAutoRunAnalysis = useRef(false);
+  useEffect(() => {
+    if (currentStep !== 2) {
+      hasAutoRunAnalysis.current = false;
+      return;
+    }
+    if (!data) return;
+    const selectedFiles = data.files.filter((f) => f.selected);
+    if (selectedFiles.length === 0) return;
+    const selectedIds = selectedFiles.map((f) => f.id).sort().join(",");
+    const lastIds = (data.analysis?.lastAnalyzedFileIds ?? "").split(",").filter(Boolean).sort().join(",");
+    const needsAnalysis = !data.analysis?.problem || selectedIds !== lastIds;
+    if (!needsAnalysis || hasAutoRunAnalysis.current) return;
+    hasAutoRunAnalysis.current = true;
+    runAnalysis();
+  }, [currentStep, data, runAnalysis]);
 
   const handleSearchPriorArt = async () => {
     setIsSearchingPriorArt(true);
@@ -191,13 +235,43 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     await updateProject.mutateAsync({ currentStep: targetStep });
   };
 
+  const runAbstractionLadder = useCallback(async () => {
+    setIsRunningAbstractionLadder(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/abstraction-ladder`, { method: "POST", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      const json = (await res.json()) as { success?: boolean; analysis?: ProjectData["analysis"] };
+      if (json.analysis) {
+        queryClient.setQueryData<ProjectData>(["/api/projects", projectId], (prev) =>
+          prev ? { ...prev, analysis: json.analysis ?? prev.analysis } : prev
+        );
+      }
+      await refetch();
+      toast({ title: "Abstraction ladder complete", description: "Output saved; view in View data." });
+    } catch (error) {
+      toast({ title: "Abstraction ladder failed", description: "Please try again", variant: "destructive" });
+      throw error;
+    } finally {
+      setIsRunningAbstractionLadder(false);
+    }
+  }, [projectId, refetch, queryClient, toast]);
+
   const handleNext = async () => {
     let nextStep = currentStep + 1;
     
-    // Trigger analysis when moving from step 1 to 2
+    // From step 1 just advance to step 2; analysis runs automatically when step 2 is shown
     if (currentStep === 1) {
-      await handleAnalyzeDocuments();
+      await updateProject.mutateAsync({ currentStep: 2 });
       return;
+    }
+    
+    // When leaving step 2 (Analysis), run abstraction ladder first (regardless of prior art)
+    if (currentStep === 2) {
+      await runAbstractionLadder();
+      // If prior art is wanted, run prior art search before showing the prior art page
+      if (wantsPriorArt) {
+        await handleSearchPriorArt();
+      }
     }
     
     // Skip prior art if not wanted
@@ -254,7 +328,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
       case 1:
         return data.files.filter(f => f.selected).length > 0;
       case 2:
-        return data.analysis?.summary && data.concepts.length > 0;
+        return !!data.analysis?.problem;
       case 3:
         return true;
       case 4:
@@ -267,6 +341,35 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   return (
     <div className="min-h-screen bg-background">
       <div className="max-w-5xl mx-auto p-6 space-y-8">
+        <div className="flex items-center justify-end gap-2 mb-4">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDataViewOpen(true)}
+            data-testid="button-view-data"
+          >
+            <Database className="w-4 h-4 mr-2" />
+            View data
+          </Button>
+        </div>
+        <Sheet open={dataViewOpen} onOpenChange={setDataViewOpen}>
+          <SheetContent side="right" className="flex flex-col w-full sm:max-w-2xl p-0">
+            <SheetHeader className="px-6 py-4 border-b shrink-0">
+              <SheetTitle>Project data</SheetTitle>
+            </SheetHeader>
+            <div className="flex-1 min-h-0">
+              <ProjectDataView
+                project={data.project}
+                files={data.files}
+                analysis={data.analysis}
+                concepts={data.concepts}
+                priorArtReferences={data.priorArtReferences}
+                priorArtMatrix={data.priorArtMatrix}
+                claimDraft={data.claimDraft}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
         <WizardSteps
           steps={displayedSteps}
           currentStep={currentStep}
@@ -326,21 +429,33 @@ export default function WizardPage({ projectId }: { projectId: number }) {
             </div>
 
             <div className="grid gap-6">
-              <EditableField
-                label="State of the Art (Foundational Basis)"
-                value={data.analysis?.summary || ""}
-                onSave={(v) => handleUpdateAnalysis("summary", v)}
-                placeholder="The technical foundation or conventional system that this invention builds upon..."
-                testId="field-summary"
-              />
+              {isAnalyzing ? (
+                <Card className="p-8">
+                  <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground">
+                    <Loader2 className="h-10 w-10 animate-spin" />
+                    <p className="text-sm font-medium">Analyzing documents…</p>
+                    <p className="text-xs">Generating problem, invention description, and core concepts decomposition.</p>
+                  </div>
+                </Card>
+              ) : (
+                <>
+                  <EditableField
+                    label="Invention description"
+                    value={data.analysis?.summary || ""}
+                    onSave={(v) => handleUpdateAnalysis("summary", v)}
+                    placeholder="Technical features of the invention, explained in clear terms..."
+                    testId="field-invention-description"
+                  />
+                  <EditableField
+                    label="Existing Problem / Shortcoming"
+                    value={data.analysis?.problem || ""}
+                    onSave={(v) => handleUpdateAnalysis("problem", v)}
+                    placeholder="The primary problem, limitation, or inefficiency of the state of the art that this invention addresses..."
+                    testId="field-problem"
+                  />
 
-              <EditableField
-                label="Existing Problem / Shortcoming"
-                value={data.analysis?.problem || ""}
-                onSave={(v) => handleUpdateAnalysis("problem", v)}
-                placeholder="The primary problem, limitation, or inefficiency of the state of the art that this invention addresses..."
-                testId="field-problem"
-              />
+                </>
+              )}
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -488,13 +603,13 @@ export default function WizardPage({ projectId }: { projectId: number }) {
           {currentStep < 5 ? (
             <Button
               onClick={handleNext}
-              disabled={!canContinue() || isAnalyzing || isGeneratingClaim}
+              disabled={!canContinue() || isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt}
               data-testid="button-continue"
             >
-              {isAnalyzing || isGeneratingClaim ? (
+              {(isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt) ? (
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
               ) : null}
-              {currentStep === 1 ? "Analyze & Continue" : "Continue"}
+              Continue
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           ) : (
