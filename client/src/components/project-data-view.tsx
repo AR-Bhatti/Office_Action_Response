@@ -68,12 +68,12 @@ function RecordTable({
   return (
     <AccordionItem value={title}>
       <AccordionTrigger className="text-sm font-medium">{title}</AccordionTrigger>
-      <AccordionContent>
-        <Table>
+      <AccordionContent className="min-w-0">
+        <Table className="table-fixed w-full">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[180px]">Field</TableHead>
-              <TableHead>Value</TableHead>
+              <TableHead className="w-[140px] shrink-0">Field</TableHead>
+              <TableHead className="min-w-0">Value</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -83,12 +83,12 @@ function RecordTable({
               const isScrollable = scrollableFields.has(key);
               return (
                 <TableRow key={key}>
-                  <TableCell className="font-mono text-xs text-muted-foreground align-top">
+                  <TableCell className="font-mono text-xs text-muted-foreground align-top w-[140px] shrink-0">
                     {label}
                   </TableCell>
-                  <TableCell className="align-top text-xs">
+                  <TableCell className="align-top text-xs min-w-0 break-words">
                     {isScrollable ? (
-                      <div className="max-h-64 w-full overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
+                      <div className="max-h-64 w-full min-w-0 overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
                         {display}
                       </div>
                     ) : (
@@ -111,27 +111,33 @@ function ListTable<T extends Record<string, unknown>>({
   rows,
   fields,
   scrollableFields = new Set<string>(),
+  wideFields = new Set<string>(),
 }: {
   title: string;
   rows: T[];
   fields: { key: keyof T & string; label: string }[];
   scrollableFields?: Set<string>;
+  /** Field keys that get a wider column (e.g. description, explanation). */
+  wideFields?: Set<string>;
 }) {
   return (
     <AccordionItem value={title}>
       <AccordionTrigger className="text-sm font-medium">
         {title} ({rows.length})
       </AccordionTrigger>
-      <AccordionContent>
+      <AccordionContent className="min-w-0">
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">No rows</p>
         ) : (
-          <div className="overflow-auto max-h-[70vh]">
-            <Table>
+          <div className="overflow-auto max-h-[70vh] min-w-0">
+            <Table className="min-w-full table-fixed w-full">
               <TableHeader>
                 <TableRow>
                   {fields.map(({ key, label }) => (
-                    <TableHead key={String(key)} className="text-xs">
+                    <TableHead
+                      key={String(key)}
+                      className={`text-xs ${wideFields.has(key) ? "min-w-[20rem] w-[20rem]" : "min-w-0"}`}
+                    >
                       {label}
                     </TableHead>
                   ))}
@@ -144,13 +150,14 @@ function ListTable<T extends Record<string, unknown>>({
                       const raw = row[key];
                       const display = formatValue(raw);
                       const isScrollable = scrollableFields.has(key);
+                      const isWide = wideFields.has(key);
                       return (
                         <TableCell
                           key={String(key)}
-                          className="text-xs max-w-[320px]"
+                          className={`text-xs break-words ${isWide ? "min-w-[20rem] w-[20rem]" : "min-w-0"}`}
                         >
                           {isScrollable ? (
-                            <div className="max-h-48 w-full min-w-[200px] overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
+                            <div className="max-h-48 w-full min-w-0 overflow-auto rounded border bg-muted/30 p-2 whitespace-pre-wrap break-words">
                               {display}
                             </div>
                           ) : (
@@ -184,8 +191,8 @@ export function ProjectDataView({
   const claimRecord = claimDraft as unknown as Record<string, unknown> | null;
 
   return (
-    <ScrollArea className="h-full">
-      <div className="p-4 space-y-2">
+    <ScrollArea className="h-full min-w-0">
+      <div className="p-4 space-y-2 min-w-0">
         <p className="text-xs text-muted-foreground mb-4">
           Database-backed fields (user-edited and/or AI-modified). One row per
           table for single-record entities; full tables for lists.
@@ -268,6 +275,7 @@ export function ProjectDataView({
               { key: "createdAt", label: "created_at" },
             ]}
             scrollableFields={new Set(["description"])}
+            wideFields={new Set(["title", "description"])}
           />
           <ListTable<PriorArtMatrix>
             title="prior_art_matrix"

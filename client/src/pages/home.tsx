@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Plus, FileText, Clock, ChevronRight, Trash2, Sparkles } from "lucide-react";
+import { Plus, FileText, Clock, ChevronRight, Trash2, Sparkles, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Project } from "@shared/schema";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -40,19 +50,46 @@ function formatDate(date: Date | string): string {
 export default function HomePage() {
   const [, setLocation] = useLocation();
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [newProjectTitle, setNewProjectTitle] = useState("");
+  const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
 
   const { data: projects, isLoading } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
   });
 
   const createProject = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/projects", { name: "Untitled Project" });
+    mutationFn: async (name: string) => {
+      const response = await apiRequest("POST", "/api/projects", { name: name.trim() || "Untitled Project" });
       return response.json();
     },
     onSuccess: (project: Project) => {
       queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      setCreateDialogOpen(false);
+      setNewProjectTitle("");
       setLocation(`/project/${project.id}`);
+    },
+  });
+
+  const openCreateDialog = () => {
+    setNewProjectTitle("");
+    setCreateDialogOpen(true);
+  };
+
+  const handleCreateProject = () => {
+    const title = newProjectTitle.trim();
+    if (!title) return;
+    createProject.mutate(title);
+  };
+
+  const updateProject = useMutation({
+    mutationFn: async ({ id, name }: { id: number; name: string }) => {
+      await apiRequest("PATCH", `/api/projects/${id}`, { name: name.trim() });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      setEditingProjectId(null);
     },
   });
 
@@ -65,6 +102,26 @@ export default function HomePage() {
       setDeleteId(null);
     },
   });
+
+  const startEditingTitle = (project: Project, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingProjectId(project.id);
+    setEditingTitle(project.name || "");
+  };
+
+  const saveEditingTitle = (projectId: number) => {
+    const name = editingTitle.trim();
+    if (name) {
+      updateProject.mutate({ id: projectId, name });
+    } else {
+      setEditingProjectId(null);
+    }
+  };
+
+  const cancelEditingTitle = () => {
+    setEditingProjectId(null);
+    setEditingTitle("");
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -92,7 +149,7 @@ export default function HomePage() {
             </p>
           </div>
           <Button
-            onClick={() => createProject.mutate()}
+            onClick={openCreateDialog}
             disabled={createProject.isPending}
             data-testid="button-new-project"
           >
@@ -122,7 +179,41 @@ export default function HomePage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-semibold truncate">{project.name}</h3>
+                      {editingProjectId === project.id ? (
+                        <Input
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onBlur={() => saveEditingTitle(project.id)}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === "Enter") saveEditingTitle(project.id);
+                            if (e.key === "Escape") cancelEditingTitle();
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="h-8 max-w-[240px] font-semibold"
+                          autoFocus
+                          data-testid={`input-edit-project-title-${project.id}`}
+                        />
+                      ) : (
+                        <>
+                          <h3
+                            className="font-semibold truncate cursor-pointer hover:text-primary rounded px-1 -mx-1 min-w-0"
+                            onClick={(e) => startEditingTitle(project, e)}
+                            title="Click to edit title"
+                          >
+                            {project.name || "Untitled Project"}
+                          </h3>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 flex-shrink-0 text-muted-foreground hover:text-foreground"
+                            onClick={(e) => startEditingTitle(project, e)}
+                            data-testid={`button-edit-project-title-${project.id}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                        </>
+                      )}
                       <Badge variant="secondary" className="text-xs">
                         Step {project.currentStep}/5
                       </Badge>
@@ -165,7 +256,7 @@ export default function HomePage() {
               drafting your patent claim step by step.
             </p>
             <Button
-              onClick={() => createProject.mutate()}
+              onClick={openCreateDialog}
               disabled={createProject.isPending}
               data-testid="button-create-first-project"
             >
@@ -174,6 +265,45 @@ export default function HomePage() {
             </Button>
           </Card>
         )}
+
+        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>New Project</DialogTitle>
+              <DialogDescription>
+                Enter a title for your project. You can change it later on the upload step.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="project-title">Project title</Label>
+                <Input
+                  id="project-title"
+                  placeholder="e.g. Smart Thermostat Invention"
+                  value={newProjectTitle}
+                  onChange={(e) => setNewProjectTitle(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleCreateProject()}
+                  data-testid="input-new-project-title"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setCreateDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleCreateProject}
+                disabled={!newProjectTitle.trim() || createProject.isPending}
+                data-testid="button-create-project-submit"
+              >
+                {createProject.isPending ? "Creating…" : "Create Project"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <AlertDialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
           <AlertDialogContent>

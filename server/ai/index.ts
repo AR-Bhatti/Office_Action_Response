@@ -18,6 +18,7 @@ export {
   runContextChassis,
   runPriorArtSearchSingle,
   extractChassisLevel2Elements,
+  summarizePatentTitles,
 } from "./document-analysis";
 
 

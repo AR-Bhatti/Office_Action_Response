@@ -288,13 +288,15 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   };
 
   const handleBack = async () => {
+    if (currentStep === 1) {
+      setLocation("/");
+      return;
+    }
     let prevStep = currentStep - 1;
-    
     // Skip prior art if not wanted
     if (!wantsPriorArt && prevStep === 3) {
       prevStep = 2;
     }
-    
     await updateProject.mutateAsync({ currentStep: prevStep });
   };
 
@@ -353,11 +355,11 @@ export default function WizardPage({ projectId }: { projectId: number }) {
           </Button>
         </div>
         <Sheet open={dataViewOpen} onOpenChange={setDataViewOpen}>
-          <SheetContent side="right" className="flex flex-col w-full sm:max-w-2xl p-0">
+          <SheetContent side="right" className="flex flex-col w-full sm:max-w-6xl p-0 overflow-hidden">
             <SheetHeader className="px-6 py-4 border-b shrink-0">
               <SheetTitle>Project data</SheetTitle>
             </SheetHeader>
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
               <ProjectDataView
                 project={data.project}
                 files={data.files}
@@ -593,7 +595,6 @@ export default function WizardPage({ projectId }: { projectId: number }) {
           <Button
             variant="outline"
             onClick={handleBack}
-            disabled={currentStep === 1}
             data-testid="button-back"
           >
             <ArrowLeft className="w-4 h-4 mr-2" />

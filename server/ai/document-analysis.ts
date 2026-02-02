@@ -364,6 +364,34 @@ ${inventionSummary || "(None provided)"}`;
   return callGeminiWithWebSearch(prompt, 1);
 }
 
+/** Optional: summarize patent titles to 7 words or fewer describing the invention. Returns original titles on failure or if no API key. */
+export async function summarizePatentTitles(fullTitles: string[]): Promise<string[]> {
+  if (fullTitles.length === 0) return [];
+  const apiKey = process.env.GOOGLE_API_KEY?.trim();
+  if (!apiKey) return fullTitles;
+  try {
+    const list = fullTitles
+      .map((t, i) => `${i}: ${t}`)
+      .join("\n");
+    const prompt = `For each patent title below, reply with a short title of 7 words or less that describes what the invention is. Each short title must be 7 words or fewer. Do not include the patent number or "Google Patents" in the short title. Return ONLY a JSON object mapping each index (number) to the short title string. Same order as input. No other text.
+
+Good examples of short titles: "High Temp Alloys in Industrial Machinery", "Vibration Dampening System", "PSF Boundary".
+
+Titles:
+${list}`;
+    const raw = await callGemini(prompt, 0.2);
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return fullTitles;
+    const obj = JSON.parse(jsonMatch[0]) as Record<string, string>;
+    return fullTitles.map((orig, i) => {
+      const short = obj[String(i)] ?? obj[i];
+      return typeof short === "string" && short.trim() ? short.trim() : orig;
+    });
+  } catch {
+    return fullTitles;
+  }
+}
+
 /** Prompt to extract Level 2 chassis (elements list only) from context chassis output for prior art input. */
 const EXTRACT_CHASSIS_LEVEL2_PROMPT = `From the following context chassis output, extract only the Level 2 (Functional Integration / Module) section. Include only the elements list from that section—no definitions, justification, or explanation. Return just that list, plain text, nothing else.
 

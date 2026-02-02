@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, analyzeReferenceAgainstConcepts, generateIndependentClaim } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
@@ -26,6 +26,15 @@ function fixJsonEscapes(jsonStr: string): string {
   return jsonStr.replace(/\\(?!["\\\/bfnrt]|u[0-9a-fA-F]{4})/g, "\\\\");
 }
 
+/** Shorten a patent title to at most maxWords words for display. */
+function toShortTitle(full: string, maxWords = 7): string {
+  const s = (full ?? "").trim();
+  if (!s) return s;
+  const words = s.split(/\s+/);
+  if (words.length <= maxWords) return s;
+  return words.slice(0, maxWords).join(" ");
+}
+
 /** Fetch title and description (abstract) from Google Patents for a publication number. We use this so displayed title/description always match the patent number. */
 async function fetchPatentFromGooglePatents(patentNum: string): Promise<{ title: string | null; description: string | null }> {
   const id = normalizePatentNum(patentNum);
@@ -37,18 +46,21 @@ async function fetchPatentFromGooglePatents(patentNum: string): Promise<{ title:
     if (!res.ok) return out;
     const html = await res.text();
 
-    const stripSuffix = (s: string): string => {
-      const m = s.match(/\s*-\s*[A-Z0-9]+\s*-\s*Google Patents\s*$/i);
-      return m ? s.slice(0, -m[0].length).trim() : s.trim();
+    /** Remove " - Google Patents", " - PATENT_NUM - Google Patents", and leading "PATENT_NUM - " from title. */
+    const cleanPatentTitle = (s: string): string => {
+      let t = s.trim();
+      t = t.replace(/\s*-\s*(?:[A-Z0-9]+\s*-\s*)?Google\s+Patents\s*$/i, "").trim();
+      t = t.replace(/^[A-Z]{2,4}\d+[A-Z0-9]*\s*-\s*/i, "").trim();
+      return t;
     };
     const unescape = (s: string): string =>
       s.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
 
     const ogTitle = html.match(/<meta\s+property="og:title"\s+content="([^"]*)"/i);
-    if (ogTitle) out.title = stripSuffix(unescape(ogTitle[1])) || null;
+    if (ogTitle) out.title = cleanPatentTitle(unescape(ogTitle[1])) || null;
     if (!out.title) {
       const titleTag = html.match(/<title>([^<]+)<\/title>/i);
-      if (titleTag) out.title = stripSuffix(unescape(titleTag[1])) || null;
+      if (titleTag) out.title = cleanPatentTitle(unescape(titleTag[1])) || null;
     }
 
     const ogDesc = html.match(/<meta\s+property="og:description"\s+content="([^"]*)"/i);
@@ -584,11 +596,21 @@ export async function registerRoutes(
       const createdRefs: { id: number }[] = [];
       const patentNums = references.map((r) => normalizePatentNum(r.patent_num));
       const fetched = await Promise.all(patentNums.map((id) => fetchPatentFromGooglePatents(id)));
+      const fullTitles = references.map((ref, i) => {
+        const { title: fetchedTitle } = fetched[i] ?? {};
+        return fetchedTitle ?? ref.title ?? patentNums[i];
+      });
+      let shortTitles = fullTitles;
+      try {
+        shortTitles = await summarizePatentTitles(fullTitles);
+      } catch {
+        /* fall back to full titles, then truncate below */
+      }
       for (let i = 0; i < references.length; i++) {
         const ref = references[i];
         const patentNum = patentNums[i];
-        const { title: fetchedTitle, description: fetchedDesc } = fetched[i] ?? {};
-        const title = fetchedTitle ?? ref.title ?? patentNum;
+        const { description: fetchedDesc } = fetched[i] ?? {};
+        const title = toShortTitle(shortTitles[i] ?? fullTitles[i], 7);
         const description = fetchedDesc ?? ref.description ?? undefined;
         const priorArt = await storage.createPriorArtReference({
           projectId,

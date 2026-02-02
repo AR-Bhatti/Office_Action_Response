@@ -262,7 +262,7 @@ export function PriorArtMatrix({
                               )
                             )}
                           </div>
-                          <p className="text-sm text-muted-foreground mt-0.5 line-clamp-1">
+                          <p className="text-xs text-muted-foreground mt-0.5">
                             {ref.title}
                           </p>
                         </div>
