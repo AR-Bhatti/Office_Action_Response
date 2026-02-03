@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation, runSynthesisPhase, runBluePencil } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
@@ -811,48 +811,87 @@ export async function registerRoutes(
     }
   });
 
-  // Generate claim
+  // Generate claim (synthesis phase: Gemini gemini-3-pro-preview, temp 1, when Continue on page 4 → step 5)
   app.post("/api/projects/:id/generate-claim", async (req: Request, res: Response) => {
     try {
       const projectId = parseInt(req.params.id);
       const project = await storage.getProject(projectId);
-      const analysis = await storage.getAnalysisByProject(projectId);
-      const concepts = await storage.getConceptsByProject(projectId);
-      
+      const [analysis, concepts, priorArtRefs, matrixRows] = await Promise.all([
+        storage.getAnalysisByProject(projectId),
+        storage.getConceptsByProject(projectId),
+        storage.getPriorArtByProject(projectId),
+        storage.getMatrixByProject(projectId),
+      ]);
+
       if (!analysis) {
         return res.status(400).json({ error: "No analysis found" });
       }
 
-      const selectedConcepts = concepts.filter(c => c.selected);
+      const selectedConcepts = concepts.filter((c) => c.selected);
       if (selectedConcepts.length === 0) {
         return res.status(400).json({ error: "No concepts selected" });
       }
 
-      const result = await generateIndependentClaim(
-        analysis.summary,
-        analysis.problem,
-        selectedConcepts.map(c => ({ title: c.title, description: c.description || undefined })),
-        project?.claimBreadth || "medium",
-        project?.preferredModel || undefined
-      );
+      const selectedRefIds = new Set(priorArtRefs.filter((r) => r.selected).map((r) => r.id));
+      const selectedConceptIds = new Set(selectedConcepts.map((c) => c.id));
+      const cellByRefConcept = new Map<string, { status: string; explanation?: string | null }>();
+      for (const row of matrixRows) {
+        if (selectedRefIds.has(row.referenceId) && selectedConceptIds.has(row.conceptId)) {
+          cellByRefConcept.set(`${row.referenceId}-${row.conceptId}`, {
+            status: row.status,
+            explanation: row.explanation,
+          });
+        }
+      }
 
-      // Create or update claim
+      const selectedRefs = priorArtRefs.filter((r) => selectedRefIds.has(r.id));
+      const conceptOrder = [...selectedConcepts].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id - b.id);
+      const headerConcepts = conceptOrder.map((c, i) => `C${i + 1}: ${c.title}`).join(" | ");
+      const matrix102103Lines: string[] = ["Reference | " + headerConcepts];
+      for (const ref of selectedRefs) {
+        const cells = conceptOrder.map((c) => {
+          const cell = cellByRefConcept.get(`${ref.id}-${c.id}`);
+          const status = cell?.status ?? "unknown";
+          const expl = cell?.explanation?.trim() ? ` (${cell.explanation})` : "";
+          return `${status}${expl}`;
+        });
+        matrix102103Lines.push(ref.title + " | " + cells.join(" | "));
+      }
+      const matrix102103 = matrix102103Lines.join("\n");
+
+      const chassisLevel2 = await extractChassisLevel2Elements(analysis.contextChassisOutput);
+      const elementsList = analysis.abstractionLadderOutput ?? "";
+
+      const result = await runSynthesisPhase({
+        problemStatement: analysis.problem ?? "",
+        chassisLevel2,
+        conceptCombination: selectedConcepts.map((c) => ({
+          title: c.title,
+          description: c.description ?? undefined,
+        })),
+        matrix102103,
+        elementsList,
+        summaryOfInvention: analysis.summary ?? "",
+      });
+
+      const refinedClaim = await runBluePencil(result.claim, analysis.problem ?? "");
+
       const existingClaim = await storage.getClaimByProject(projectId);
       if (existingClaim) {
         await storage.updateClaim(projectId, {
-          claimText: result.claim,
-          recommendation: result.recommendation,
+          claimText: refinedClaim,
+          recommendation: result.strategyNote,
           breadth: project?.claimBreadth || "medium",
-          selectedConceptIds: selectedConcepts.map(c => c.id).join(","),
+          selectedConceptIds: selectedConcepts.map((c) => c.id).join(","),
           version: (existingClaim.version || 1) + 1,
         });
       } else {
         await storage.createClaim({
           projectId,
-          claimText: result.claim,
-          recommendation: result.recommendation,
+          claimText: refinedClaim,
+          recommendation: result.strategyNote,
           breadth: project?.claimBreadth || "medium",
-          selectedConceptIds: selectedConcepts.map(c => c.id).join(","),
+          selectedConceptIds: selectedConcepts.map((c) => c.id).join(","),
           version: 1,
         });
       }

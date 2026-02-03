@@ -298,8 +298,8 @@ export default function WizardPage({ projectId }: { projectId: number }) {
       nextStep = 4;
     }
 
-    // Generate claim when moving to step 5
-    if (nextStep === 5 && !data?.claimDraft?.claimText) {
+    // Generate claim every time when moving from page 4 to step 5
+    if (currentStep === 4 && nextStep === 5) {
       await handleGenerateClaim();
     }
     
@@ -606,8 +606,6 @@ export default function WizardPage({ projectId }: { projectId: number }) {
               onSave={handleSaveClaim}
               onRegenerate={handleGenerateClaim}
               isRegenerating={isGeneratingClaim}
-              breadth={data.project.claimBreadth || undefined}
-              version={data.claimDraft?.version || undefined}
             />
           </div>
         )}

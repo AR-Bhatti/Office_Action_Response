@@ -30,3 +30,8 @@ export type { ConceptRecommendationInput, ConceptRecommendationResult } from "./
 
 export { generateIndependentClaim } from "./claim-generation";
 export type { ClaimGenerationResult } from "./claim-generation";
+
+export { runSynthesisPhase } from "./synthesis-phase";
+export type { SynthesisPhaseInput, SynthesisPhaseResult } from "./synthesis-phase";
+
+export { runBluePencil } from "./blue-pencil";

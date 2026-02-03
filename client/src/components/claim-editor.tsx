@@ -3,7 +3,6 @@ import { Pencil, Check, X, Copy, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -12,8 +11,6 @@ interface ClaimEditorProps {
   onSave: (text: string) => void;
   onRegenerate?: () => void;
   isRegenerating?: boolean;
-  breadth?: string;
-  version?: number;
   className?: string;
 }
 
@@ -22,8 +19,6 @@ export function ClaimEditor({
   onSave,
   onRegenerate,
   isRegenerating,
-  breadth,
-  version,
   className,
 }: ClaimEditorProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -61,16 +56,6 @@ export function ClaimEditor({
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <h3 className="font-semibold">Independent Claim</h3>
-          {version && (
-            <Badge variant="secondary" className="text-xs">
-              v{version}
-            </Badge>
-          )}
-          {breadth && (
-            <Badge variant="outline" className="text-xs capitalize">
-              {breadth} breadth
-            </Badge>
-          )}
         </div>
         <div className="flex items-center gap-2">
           {!isEditing && (
