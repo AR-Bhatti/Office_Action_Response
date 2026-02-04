@@ -1,13 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles, BrainCircuit, Database } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, FileText, Sparkles, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { WizardSteps } from "@/components/wizard-steps";
 import { FileUpload } from "@/components/file-upload";
@@ -53,13 +51,15 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   const [isRunningAbstractionLadder, setIsRunningAbstractionLadder] = useState(false);
   const [isRunningConceptRecommendation, setIsRunningConceptRecommendation] = useState(false);
   const [dataViewOpen, setDataViewOpen] = useState(false);
+  const generationAbortRef = useRef<AbortController | null>(null);
 
   const { data, isLoading, refetch } = useQuery<ProjectData>({
     queryKey: ["/api/projects", projectId],
   });
 
   const currentStep = data?.project?.currentStep || 1;
-  const wantsPriorArt = data?.project?.wantsPriorArt || false;
+  // Prior art is always enabled; toggle is hidden and we set wantsPriorArt: true when moving to step 2
+  const wantsPriorArt = true;
 
   const updateProject = useMutation({
     mutationFn: async (updates: Partial<Project>) => {
@@ -151,11 +151,15 @@ export default function WizardPage({ projectId }: { projectId: number }) {
 
   /** Runs analysis only (POST /analyze, refetch). Does not change currentStep. */
   const runAnalysis = useCallback(async () => {
+    if (generationAbortRef.current) generationAbortRef.current.abort();
+    generationAbortRef.current = new AbortController();
+    const signal = generationAbortRef.current.signal;
     setIsAnalyzing(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/analyze`, { method: "POST", credentials: "include" });
+      const res = await fetch(`/api/projects/${projectId}/analyze`, { method: "POST", credentials: "include", signal });
       if (!res.ok) throw new Error(await res.text());
       const json = (await res.json()) as { success: boolean; analysis?: ProjectData["analysis"]; concepts?: ProjectData["concepts"] };
+      if (signal.aborted) return;
       if (json.analysis || json.concepts) {
         queryClient.setQueryData<ProjectData>(["/api/projects", projectId], (prev) =>
           prev
@@ -168,72 +172,89 @@ export default function WizardPage({ projectId }: { projectId: number }) {
         );
       }
       await refetch();
+      if (signal.aborted) return;
       toast({ title: "Analysis complete", description: "Your documents have been analyzed" });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       toast({ title: "Analysis failed", description: "Please try again", variant: "destructive" });
     } finally {
+      generationAbortRef.current = null;
       setIsAnalyzing(false);
     }
-  }, [projectId, refetch, queryClient]);
+  }, [projectId, refetch, queryClient, toast]);
 
   const handleAnalyzeDocuments = useCallback(async () => {
     await runAnalysis();
     await updateProject.mutateAsync({ currentStep: 2 });
   }, [runAnalysis, updateProject]);
 
-  const hasAutoRunAnalysis = useRef(false);
-  useEffect(() => {
-    if (currentStep !== 2) {
-      hasAutoRunAnalysis.current = false;
-      return;
-    }
-    if (!data) return;
-    const selectedFiles = data.files.filter((f) => f.selected);
-    if (selectedFiles.length === 0) return;
-    const selectedIds = selectedFiles.map((f) => f.id).sort().join(",");
-    const lastIds = (data.analysis?.lastAnalyzedFileIds ?? "").split(",").filter(Boolean).sort().join(",");
-    const needsAnalysis = !data.analysis?.problem || selectedIds !== lastIds;
-    if (!needsAnalysis || hasAutoRunAnalysis.current) return;
-    hasAutoRunAnalysis.current = true;
-    runAnalysis();
-  }, [currentStep, data, runAnalysis]);
-
-  const handleSearchPriorArt = async () => {
+  const handleSearchPriorArt = useCallback(async (signal?: AbortSignal) => {
     setIsSearchingPriorArt(true);
     try {
-      await apiRequest("POST", `/api/projects/${projectId}/prior-art/search`);
+      const res = await fetch(`/api/projects/${projectId}/prior-art/search`, {
+        method: "POST",
+        credentials: "include",
+        ...(signal && { signal }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      if (signal?.aborted) return;
       await refetch();
+      if (signal?.aborted) return;
       toast({ title: "Prior art search complete" });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       toast({ title: "Search failed", description: "Please try again", variant: "destructive" });
     } finally {
       setIsSearchingPriorArt(false);
     }
-  };
+  }, [projectId, refetch, toast]);
 
-  const handleGenerateClaim = async () => {
+  const handleGenerateClaim = useCallback(async () => {
+    if (generationAbortRef.current) generationAbortRef.current.abort();
+    generationAbortRef.current = new AbortController();
+    const signal = generationAbortRef.current.signal;
     setIsGeneratingClaim(true);
     try {
-      await apiRequest("POST", `/api/projects/${projectId}/generate-claim`);
+      const res = await fetch(`/api/projects/${projectId}/generate-claim`, {
+        method: "POST",
+        credentials: "include",
+        signal,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      if (signal.aborted) return;
       await refetch();
+      if (signal.aborted) return;
       toast({ title: "Claim generated", description: "Your independent claim has been drafted" });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       toast({ title: "Generation failed", description: "Please try again", variant: "destructive" });
     } finally {
+      generationAbortRef.current = null;
       setIsGeneratingClaim(false);
     }
-  };
+  }, [projectId, refetch, toast]);
 
   const runConceptRecommendation = useCallback(async () => {
+    if (generationAbortRef.current) generationAbortRef.current.abort();
+    generationAbortRef.current = new AbortController();
+    const signal = generationAbortRef.current.signal;
     setIsRunningConceptRecommendation(true);
     try {
-      await apiRequest("POST", `/api/projects/${projectId}/concept-recommendation`);
+      const res = await fetch(`/api/projects/${projectId}/concept-recommendation`, {
+        method: "POST",
+        credentials: "include",
+        signal,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      if (signal.aborted) return;
       await refetch();
+      if (signal.aborted) return;
       toast({ title: "Concept recommendation ready", description: "Review the suggested concepts below" });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       toast({ title: "Recommendation failed", description: "Please try again", variant: "destructive" });
-      throw error;
     } finally {
+      generationAbortRef.current = null;
       setIsRunningConceptRecommendation(false);
     }
   }, [projectId, refetch, toast]);
@@ -249,20 +270,27 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     await updateProject.mutateAsync({ currentStep: targetStep });
   };
 
-  const runAbstractionLadder = useCallback(async () => {
+  const runAbstractionLadder = useCallback(async (signal?: AbortSignal) => {
     setIsRunningAbstractionLadder(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/abstraction-ladder`, { method: "POST", credentials: "include" });
+      const res = await fetch(`/api/projects/${projectId}/abstraction-ladder`, {
+        method: "POST",
+        credentials: "include",
+        ...(signal && { signal }),
+      });
       if (!res.ok) throw new Error(await res.text());
       const json = (await res.json()) as { success?: boolean; analysis?: ProjectData["analysis"] };
+      if (signal?.aborted) return;
       if (json.analysis) {
         queryClient.setQueryData<ProjectData>(["/api/projects", projectId], (prev) =>
           prev ? { ...prev, analysis: json.analysis ?? prev.analysis } : prev
         );
       }
       await refetch();
+      if (signal?.aborted) return;
       toast({ title: "Abstraction ladder complete", description: "Output saved; view in View data." });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
       toast({ title: "Abstraction ladder failed", description: "Please try again", variant: "destructive" });
       throw error;
     } finally {
@@ -270,43 +298,121 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     }
   }, [projectId, refetch, queryClient, toast]);
 
+  /** Runs abstraction ladder then prior art search; used by "Generate with AI" on page 3. */
+  const handleGeneratePriorArt = useCallback(async () => {
+    if (generationAbortRef.current) generationAbortRef.current.abort();
+    generationAbortRef.current = new AbortController();
+    const signal = generationAbortRef.current.signal;
+    try {
+      await runAbstractionLadder(signal);
+      if (signal.aborted) return;
+      await handleSearchPriorArt(signal);
+    } finally {
+      generationAbortRef.current = null;
+    }
+  }, [runAbstractionLadder, handleSearchPriorArt]);
+
+  const stopGenerationAndClearLoading = useCallback(() => {
+    if (generationAbortRef.current) {
+      generationAbortRef.current.abort();
+      generationAbortRef.current = null;
+    }
+    setIsAnalyzing(false);
+    setIsRunningAbstractionLadder(false);
+    setIsSearchingPriorArt(false);
+    setIsRunningConceptRecommendation(false);
+    setIsGeneratingClaim(false);
+  }, []);
+
   const handleNext = async () => {
+    if (isAnalyzing || isRunningAbstractionLadder || isSearchingPriorArt || isRunningConceptRecommendation || isGeneratingClaim) {
+      stopGenerationAndClearLoading();
+    }
     let nextStep = currentStep + 1;
-    
-    // From step 1 just advance to step 2; analysis runs automatically when step 2 is shown
+
+    // Step 1 → 2: require at least one uploaded document and at least one selected
     if (currentStep === 1) {
-      await updateProject.mutateAsync({ currentStep: 2 });
+      const files = data?.files ?? [];
+      const selectedCount = files.filter((f) => f.selected).length;
+      if (files.length === 0) {
+        toast({
+          title: "No documents uploaded",
+          description: "Please upload at least one document before continuing.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (selectedCount === 0) {
+        toast({
+          title: "No documents selected",
+          description: "Please select at least one document for analysis before continuing.",
+          variant: "destructive",
+        });
+        return;
+      }
+      await updateProject.mutateAsync({ currentStep: 2, wantsPriorArt: true });
       return;
     }
     
-    // When leaving step 2 (Analysis), run abstraction ladder first (regardless of prior art)
+    // Step 2 → 3: require invention description, existing problem, and at least one core concept with description each
     if (currentStep === 2) {
-      await runAbstractionLadder();
-      // If prior art is wanted, run prior art search before showing the prior art page
-      if (wantsPriorArt) {
-        await handleSearchPriorArt();
+      const summary = (data?.analysis?.summary ?? "").trim();
+      const problem = (data?.analysis?.problem ?? "").trim();
+      const conceptsList = data?.concepts ?? [];
+      const missing: string[] = [];
+      if (!summary) missing.push("Invention description");
+      if (!problem) missing.push("Existing problem / shortcoming");
+      if (conceptsList.length === 0) {
+        missing.push("At least one core inventive concept");
+      } else {
+        const conceptsWithoutDescription = conceptsList.filter(
+          (c) => !(c.description ?? "").trim()
+        );
+        if (conceptsWithoutDescription.length > 0) {
+          const titles = conceptsWithoutDescription
+            .map((c) => (c.title ?? "Untitled").trim() || "Untitled")
+            .join(", ");
+          missing.push(`Description for each core concept (missing for: ${titles})`);
+        }
       }
+      if (missing.length > 0) {
+        toast({
+          title: "Complete required fields",
+          description: `Please complete: ${missing.join("; ")}.`,
+          variant: "destructive",
+        });
+        return;
+      }
+      await updateProject.mutateAsync({ currentStep: 3 });
+      return;
     }
     
-    // When leaving step 3 (Prior Art), run concept recommendation (102/103 check) before step 4
-    if (currentStep === 3 && wantsPriorArt) {
-      await runConceptRecommendation();
+    // From step 3 just advance to step 4; deselect all concepts then refetch so page 4 renders with none selected.
+    if (currentStep === 3) {
+      await apiRequest("POST", `/api/projects/${projectId}/concepts/deselect-all`);
+      await refetch();
+      await updateProject.mutateAsync({ currentStep: 4 });
+      return;
     }
-
+    
     // Skip prior art if not wanted
     if (!wantsPriorArt && nextStep === 3) {
       nextStep = 4;
     }
 
-    // Generate claim every time when moving from page 4 to step 5
+    // From step 4 just advance to step 5; no claim generation. Claim stays as-is (blank if never generated, or previous draft if returning).
     if (currentStep === 4 && nextStep === 5) {
-      await handleGenerateClaim();
+      await updateProject.mutateAsync({ currentStep: 5 });
+      return;
     }
     
     await updateProject.mutateAsync({ currentStep: nextStep });
   };
 
   const handleBack = async () => {
+    if (isAnalyzing || isRunningAbstractionLadder || isSearchingPriorArt || isRunningConceptRecommendation || isGeneratingClaim) {
+      stopGenerationAndClearLoading();
+    }
     if (currentStep === 1) {
       setLocation("/");
       return;
@@ -347,9 +453,9 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   const canContinue = () => {
     switch (currentStep) {
       case 1:
-        return data.files.filter(f => f.selected).length > 0;
+        return data.files.length > 0 && data.files.filter(f => f.selected).length > 0;
       case 2:
-        return !!data.analysis?.problem;
+        return true; // validation on Continue click (toast if incomplete)
       case 3:
         return true;
       case 4:
@@ -410,7 +516,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
             </div>
 
             <FileUpload
-              files={data.files}
+              files={[...data.files].sort((a, b) => a.id - b.id)}
               onUpload={handleUploadFiles}
               onToggleSelect={handleToggleFileSelect}
               onDelete={handleDeleteFile}
@@ -426,27 +532,29 @@ export default function WizardPage({ projectId }: { projectId: number }) {
               <div>
                 <h2 className="text-2xl font-bold">Invention Analysis</h2>
                 <p className="text-muted-foreground mt-1">
-                  Review and edit the AI-generated analysis. Your changes will be saved automatically.
+                  Edit the fields below or generate them from your uploaded documents with AI. Your changes are saved automatically.
                 </p>
               </div>
-              <div className="flex flex-col gap-2 min-w-[200px]">
-                <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <BrainCircuit className="w-3 h-3" />
-                  AI Model Preference
-                </Label>
-                <Select
-                  value={data.project.preferredModel || "openai"}
-                  onValueChange={(v) => updateProject.mutate({ preferredModel: v })}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue placeholder="Select AI Model" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="openai">OpenAI GPT-5.2</SelectItem>
-                    <SelectItem value="gemini">Google Gemini 3.0</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <Button
+                onClick={() => runAnalysis()}
+                disabled={isAnalyzing || data.files.filter((f) => f.selected).length === 0}
+                variant="default"
+                className="min-w-[160px]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {isAnalyzing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Generating…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Generate with AI
+                    </>
+                  )}
+                </span>
+              </Button>
             </div>
 
             <div className="grid gap-6">
@@ -489,22 +597,6 @@ export default function WizardPage({ projectId }: { projectId: number }) {
                   onDelete={handleDeleteConcept}
                 />
               </div>
-
-              <Card className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="space-y-1">
-                    <Label className="font-medium">Prior Art Search</Label>
-                    <p className="text-sm text-muted-foreground">
-                      Would you like to include a prior art search in your analysis?
-                    </p>
-                  </div>
-                  <Switch
-                    checked={wantsPriorArt}
-                    onCheckedChange={(checked) => updateProject.mutate({ wantsPriorArt: checked })}
-                    data-testid="switch-prior-art"
-                  />
-                </div>
-              </Card>
             </div>
           </div>
         )}
@@ -517,26 +609,35 @@ export default function WizardPage({ projectId }: { projectId: number }) {
                 <h2 className="text-2xl font-bold">Prior Art Analysis</h2>
                 <p className="text-muted-foreground mt-1">
                   Review which prior art references teach each of your inventive concepts.
-                  Add additional references or run an automated search.
+                  Edit the table or generate references and the matrix with AI from your analysis.
                 </p>
               </div>
               <Button
-                onClick={handleSearchPriorArt}
-                disabled={isSearchingPriorArt}
-                data-testid="button-search-prior-art"
+                onClick={handleGeneratePriorArt}
+                disabled={isRunningAbstractionLadder || isSearchingPriorArt || !data.analysis?.problem || data.concepts.length === 0}
+                variant="default"
+                className="min-w-[160px]"
+                data-testid="button-generate-prior-art"
               >
-                {isSearchingPriorArt ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                ) : (
-                  <Sparkles className="w-4 h-4 mr-2" />
-                )}
-                AI Search
+                <span className="inline-flex items-center gap-2">
+                  {(isRunningAbstractionLadder || isSearchingPriorArt) ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Generating…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Generate with AI
+                    </>
+                  )}
+                </span>
               </Button>
             </div>
 
             <PriorArtMatrix
               concepts={data.concepts}
-              references={data.priorArtReferences}
+              references={[...data.priorArtReferences].sort((a, b) => a.id - b.id)}
               matrix={data.priorArtMatrix.map(m => ({
                 ...m,
                 status: m.status as "taught" | "not_taught" | "partially_taught" | "unknown"
@@ -551,12 +652,34 @@ export default function WizardPage({ projectId }: { projectId: number }) {
         {/* Step 4: Concept Selection */}
         {currentStep === 4 && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold">Select Core Concepts for Claim</h2>
-              <p className="text-muted-foreground mt-1">
-                Choose which inventive concepts should be included in your independent claim.
-                The selected concepts will define the scope of your patent protection.
-              </p>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold">Select Core Concepts for Claim</h2>
+                <p className="text-muted-foreground mt-1">
+                  Choose which inventive concepts should be included in your independent claim, or get an AI recommendation from the prior art matrix.
+                </p>
+              </div>
+              <Button
+                onClick={() => runConceptRecommendation()}
+                disabled={isRunningConceptRecommendation || !data.analysis || data.concepts.length === 0}
+                variant="default"
+                className="min-w-[160px]"
+                data-testid="button-generate-concept-recommendation"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {isRunningConceptRecommendation ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Generating…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Generate with AI
+                    </>
+                  )}
+                </span>
+              </Button>
             </div>
 
             {(data.analysis?.conceptRecommendation || data.analysis?.conceptRecommendationJustification) && (
@@ -593,12 +716,34 @@ export default function WizardPage({ projectId }: { projectId: number }) {
         {/* Step 5: Claim Draft */}
         {currentStep === 5 && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold">Independent Claim Draft</h2>
-              <p className="text-muted-foreground mt-1">
-                Review and edit your AI-generated independent claim. You can refine the language
-                or regenerate it with different parameters.
-              </p>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold">Independent Claim Draft</h2>
+                <p className="text-muted-foreground mt-1">
+                  Edit the claim below or generate it with AI from your selected concepts and prior art analysis.
+                </p>
+              </div>
+              <Button
+                onClick={() => handleGenerateClaim()}
+                disabled={isGeneratingClaim || data.concepts.filter(c => c.selected).length === 0}
+                variant="default"
+                className="min-w-[160px]"
+                data-testid="button-generate-claim"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {isGeneratingClaim ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Generating…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Generate with AI
+                    </>
+                  )}
+                </span>
+              </Button>
             </div>
 
             <ClaimEditor

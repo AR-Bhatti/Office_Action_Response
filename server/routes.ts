@@ -409,13 +409,18 @@ export async function registerRoutes(
     }
   });
 
-  // Update analysis
+  // Update analysis (creates one if none exists, so step 2 fields can be edited before running Generate with AI)
   app.patch("/api/projects/:id/analysis", async (req: Request, res: Response) => {
     try {
       const projectId = parseInt(req.params.id);
-      const analysis = await storage.updateAnalysis(projectId, req.body);
+      let analysis = await storage.updateAnalysis(projectId, req.body);
       if (!analysis) {
-        return res.status(404).json({ error: "Analysis not found" });
+        analysis = await storage.createAnalysis({
+          projectId,
+          summary: (req.body.summary as string) ?? "",
+          problem: (req.body.problem as string) ?? "",
+          ...req.body,
+        });
       }
       res.json(analysis);
     } catch (error) {
@@ -480,6 +485,18 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting concept:", error);
       res.status(500).json({ error: "Failed to delete concept" });
+    }
+  });
+
+  // Deselect all concepts (e.g. when landing on step 4 without running concept recommendation)
+  app.post("/api/projects/:id/concepts/deselect-all", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.id);
+      await storage.deselectAllConceptsByProject(projectId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deselecting concepts:", error);
+      res.status(500).json({ error: "Failed to deselect concepts" });
     }
   });
 

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -124,6 +124,9 @@ export function PriorArtMatrix({
     return entry?.status || "unknown";
   };
 
+  // Always display references in creation order (id = most similar first); toggling Primary Reference must not change row order
+  const sortedReferences = [...references].sort((a, b) => a.id - b.id);
+
   return (
     <div className={cn("space-y-4", className)}>
       <Card className="overflow-hidden">
@@ -211,12 +214,13 @@ export function PriorArtMatrix({
           </Dialog>
         </div>
 
-        {references.length > 0 && concepts.length > 0 ? (
+        {sortedReferences.length > 0 && concepts.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b bg-muted/30">
-                  <th className="text-left p-4 font-medium text-sm w-64">Reference</th>
+                  <th className="p-4 font-medium text-sm text-center min-w-[100px]">Primary Reference</th>
+                  <th className="p-4 font-medium text-sm text-center w-64">Reference</th>
                   {concepts.map((concept) => (
                     <th key={concept.id} className="p-4 font-medium text-sm text-center min-w-[120px]">
                       <div className="line-clamp-2">{concept.title}</div>
@@ -226,7 +230,7 @@ export function PriorArtMatrix({
                 </tr>
               </thead>
               <tbody>
-                {references.map((ref) => (
+                {sortedReferences.map((ref) => (
                   <tr
                     key={ref.id}
                     className={cn(
@@ -236,36 +240,40 @@ export function PriorArtMatrix({
                     data-testid={`reference-row-${ref.id}`}
                   >
                     <td className="p-4">
-                      <div className="flex items-start gap-3">
-                        <Checkbox
+                      <div className="flex items-center justify-center gap-2">
+                        <span className={cn("text-xs font-medium", !ref.selected && "text-muted-foreground")}>No</span>
+                        <Switch
                           checked={ref.selected}
-                          onCheckedChange={(checked) => onToggleReference(ref.id, checked === true)}
-                          data-testid={`checkbox-reference-${ref.id}`}
+                          onCheckedChange={(checked) => onToggleReference(ref.id, checked)}
+                          data-testid={`toggle-reference-${ref.id}`}
                         />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <ReferenceIcon type={ref.referenceType} />
-                            {ref.referenceId && (
-                              ref.referenceType === "patent" ? (
-                                <a
-                                  href={ref.referenceId.startsWith("http") ? ref.referenceId : `https://patents.google.com/patent/${encodeURIComponent(ref.referenceId)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-primary font-medium text-sm hover:underline"
-                                >
-                                  {ref.referenceId}
-                                </a>
-                              ) : (
-                                <span className="text-primary font-medium text-sm">
-                                  {ref.referenceId}
-                                </span>
-                              )
-                            )}
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {ref.title}
-                          </p>
+                        <span className={cn("text-xs font-medium", ref.selected && "text-primary")}>Yes</span>
+                      </div>
+                    </td>
+                    <td className="p-4">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <ReferenceIcon type={ref.referenceType} />
+                          {ref.referenceId && (
+                            ref.referenceType === "patent" ? (
+                              <a
+                                href={ref.referenceId.startsWith("http") ? ref.referenceId : `https://patents.google.com/patent/${encodeURIComponent(ref.referenceId)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary font-medium text-sm hover:underline"
+                              >
+                                {ref.referenceId}
+                              </a>
+                            ) : (
+                              <span className="text-primary font-medium text-sm">
+                                {ref.referenceId}
+                              </span>
+                            )
+                          )}
                         </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {ref.title}
+                        </p>
                       </div>
                     </td>
                     {concepts.map((concept) => (

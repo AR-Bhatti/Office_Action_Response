@@ -10,7 +10,7 @@ import {
   type PriorArtMatrix as PriorArtMatrixType, type InsertPriorArtMatrix,
   type ClaimDraft, type InsertClaimDraft,
 } from "@shared/schema";
-import { eq, desc, and, sql } from "drizzle-orm";
+import { eq, asc, desc, and, sql } from "drizzle-orm";
 
 export interface IStorage {
   // Projects
@@ -39,6 +39,7 @@ export interface IStorage {
   updateConcept(id: number, data: Partial<InsertConcept>): Promise<Concept | undefined>;
   deleteConcept(id: number): Promise<void>;
   deleteConceptsByProject(projectId: number): Promise<void>;
+  deselectAllConceptsByProject(projectId: number): Promise<void>;
 
   // Prior Art References
   getPriorArtByProject(projectId: number): Promise<PriorArtReference[]>;
@@ -91,7 +92,7 @@ export class DatabaseStorage implements IStorage {
 
   // Files
   async getFilesByProject(projectId: number): Promise<FileType[]> {
-    return db.select().from(files).where(eq(files.projectId, projectId));
+    return db.select().from(files).where(eq(files.projectId, projectId)).orderBy(asc(files.id));
   }
 
   async getFile(id: number): Promise<FileType | undefined> {
@@ -161,9 +162,17 @@ export class DatabaseStorage implements IStorage {
     await db.delete(concepts).where(eq(concepts.projectId, projectId));
   }
 
+  async deselectAllConceptsByProject(projectId: number): Promise<void> {
+    await db.update(concepts).set({ selected: false }).where(eq(concepts.projectId, projectId));
+  }
+
   // Prior Art References
   async getPriorArtByProject(projectId: number): Promise<PriorArtReference[]> {
-    return db.select().from(priorArtReferences).where(eq(priorArtReferences.projectId, projectId));
+    return db
+      .select()
+      .from(priorArtReferences)
+      .where(eq(priorArtReferences.projectId, projectId))
+      .orderBy(asc(priorArtReferences.id));
   }
 
   async getPriorArtReference(id: number): Promise<PriorArtReference | undefined> {

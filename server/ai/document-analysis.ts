@@ -320,9 +320,9 @@ ${abstractionLadderOutput}`;
 /** Prior art search: single Gemini prompt with Google Search. Model returns narrative + references matrix as JSON; we fetch title/description from Google Patents and link by patent_num. */
 const PRIOR_ART_TASK = `Use web search to find real patent publication numbers. Search ONLY on patents.google.com. Do not use other patent databases or technical sources—only patents.google.com. Then:
 
-Step 1: Conduct an exhaustive, jurisdiction-agnostic prior art search on patents.google.com to find the patents that teach all or most of the core_concepts listed below. Use the invention summary for context. Extract real publication numbers from patents.google.com (e.g. US10123456B2, EP1234567A1, WO2020123456A1).
+Step 1: Conduct an exhaustive, jurisdiction-agnostic prior art search on patents.google.com to find the patents that teach all or most of the core_concepts listed below. Use the invention summary for context. Extract real publication numbers from patents.google.com (e.g. US10123456B2, EP1234567A1, WO2020123456A1). It is very important that you indetify AT LEAST 5 separate patent families.
 
-Step 2: Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the core_concepts below. If there is a tie, compare the invention_summary to the similar patent claims and rank the more similar result higher.
+Step 2: Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the core_concepts below. If there is a tie, compare the invention_summary to the similar patent claims and rank the more similar result higher. Again, it is very important that you indetify AT LEAST 5 separate patent families.
 
 Step 3: Compile those results in a references_matrix with columns for each of the core concepts and rows for each search result. Each cell should say whether the patent teaches the concept (yes, partially, no) and an explanation. Use the chassis and the problem statement to help inform your assessment.
 

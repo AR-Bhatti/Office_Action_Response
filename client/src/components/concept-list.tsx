@@ -91,7 +91,7 @@ export function ConceptList({
               <Textarea
                 value={editDescription}
                 onChange={(e) => setEditDescription(e.target.value)}
-                placeholder="Description (optional)"
+                placeholder="Description"
                 className="resize-none min-h-[60px]"
                 data-testid={`input-edit-concept-desc-${concept.id}`}
               />
@@ -171,7 +171,7 @@ export function ConceptList({
             <Textarea
               value={newDescription}
               onChange={(e) => setNewDescription(e.target.value)}
-              placeholder="Description (optional)"
+              placeholder="Description"
               className="resize-none min-h-[60px]"
               data-testid="input-new-concept-desc"
             />
