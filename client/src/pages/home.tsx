@@ -51,6 +51,7 @@ export default function HomePage() {
   const [, setLocation] = useLocation();
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [createAsChatOption, setCreateAsChatOption] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -60,27 +61,32 @@ export default function HomePage() {
   });
 
   const createProject = useMutation({
-    mutationFn: async (name: string) => {
-      const response = await apiRequest("POST", "/api/projects", { name: name.trim() || "Untitled Project" });
+    mutationFn: async ({ name, isChatOption }: { name: string; isChatOption: boolean }) => {
+      const response = await apiRequest("POST", "/api/projects", {
+        name: name.trim() || "Untitled Project",
+        isChatOption: !!isChatOption,
+      });
       return response.json();
     },
     onSuccess: (project: Project) => {
       queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
       setCreateDialogOpen(false);
+      setCreateAsChatOption(false);
       setNewProjectTitle("");
       setLocation(`/project/${project.id}`);
     },
   });
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (asChatOption = false) => {
     setNewProjectTitle("");
+    setCreateAsChatOption(asChatOption);
     setCreateDialogOpen(true);
   };
 
   const handleCreateProject = () => {
     const title = newProjectTitle.trim();
     if (!title) return;
-    createProject.mutate(title);
+    createProject.mutate({ name: title, isChatOption: createAsChatOption });
   };
 
   const updateProject = useMutation({
@@ -148,14 +154,24 @@ export default function HomePage() {
               Create and manage your patent claim drafting projects
             </p>
           </div>
-          <Button
-            onClick={openCreateDialog}
-            disabled={createProject.isPending}
-            data-testid="button-new-project"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            New Project
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => openCreateDialog(true)}
+              disabled={createProject.isPending}
+              data-testid="button-chat-option"
+            >
+              Chat Option
+            </Button>
+            <Button
+              onClick={() => openCreateDialog(false)}
+              disabled={createProject.isPending}
+              data-testid="button-new-project"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              New Project
+            </Button>
+          </div>
         </div>
 
         {isLoading ? (
@@ -165,85 +181,173 @@ export default function HomePage() {
             ))}
           </div>
         ) : projects && projects.length > 0 ? (
-          <div className="grid gap-4">
-            {projects.map((project) => (
-              <Card
-                key={project.id}
-                className="p-4 hover-elevate cursor-pointer transition-all"
-                onClick={() => setLocation(`/project/${project.id}`)}
-                data-testid={`project-card-${project.id}`}
-              >
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <FileText className="w-6 h-6 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
+          <div className="space-y-10">
+            <div className="grid gap-4">
+              {projects.filter((p) => !p.isChatOption).map((project) => (
+                <Card
+                  key={project.id}
+                  className="p-4 hover-elevate cursor-pointer transition-all"
+                  onClick={() => setLocation(`/project/${project.id}`)}
+                  data-testid={`project-card-${project.id}`}
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                      <FileText className="w-6 h-6 text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        {editingProjectId === project.id ? (
+                          <Input
+                            value={editingTitle}
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                            onBlur={() => saveEditingTitle(project.id)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") saveEditingTitle(project.id);
+                              if (e.key === "Escape") cancelEditingTitle();
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-8 max-w-[240px] font-semibold"
+                            autoFocus
+                            data-testid={`input-edit-project-title-${project.id}`}
+                          />
+                        ) : (
+                          <>
+                            <h3
+                              className="font-semibold truncate cursor-pointer hover:text-primary rounded px-1 -mx-1 min-w-0"
+                              onClick={(e) => startEditingTitle(project, e)}
+                              title="Click to edit title"
+                            >
+                              {project.name || "Untitled Project"}
+                            </h3>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 flex-shrink-0 text-muted-foreground hover:text-foreground"
+                              onClick={(e) => startEditingTitle(project, e)}
+                              data-testid={`button-edit-project-title-${project.id}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
+                        <Badge variant="secondary" className="text-xs">
+                          Step {project.currentStep}/{project.isChatOption ? 6 : 5}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                        <span>{project.isChatOption && project.currentStep === 6 ? "Chat with Portfolio" : STEP_LABELS[Math.min(project.currentStep - 1, 4)]}</span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {formatDate(project.updatedAt)}
+                        </span>
+                      </div>
+                    </div>
                     <div className="flex items-center gap-2">
-                      {editingProjectId === project.id ? (
-                        <Input
-                          value={editingTitle}
-                          onChange={(e) => setEditingTitle(e.target.value)}
-                          onBlur={() => saveEditingTitle(project.id)}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === "Enter") saveEditingTitle(project.id);
-                            if (e.key === "Escape") cancelEditingTitle();
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                          className="h-8 max-w-[240px] font-semibold"
-                          autoFocus
-                          data-testid={`input-edit-project-title-${project.id}`}
-                        />
-                      ) : (
-                        <>
-                          <h3
-                            className="font-semibold truncate cursor-pointer hover:text-primary rounded px-1 -mx-1 min-w-0"
-                            onClick={(e) => startEditingTitle(project, e)}
-                            title="Click to edit title"
-                          >
-                            {project.name || "Untitled Project"}
-                          </h3>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteId(project.id);
+                        }}
+                        data-testid={`button-delete-project-${project.id}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                      <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+
+            {projects.some((p) => p.isChatOption) && (
+              <section>
+                <h3 className="text-lg font-semibold text-foreground mb-4">Chat Option Demo</h3>
+                <div className="grid gap-4">
+                  {projects.filter((p) => p.isChatOption).map((project) => (
+                    <Card
+                      key={project.id}
+                      className="p-4 hover-elevate cursor-pointer transition-all"
+                      onClick={() => setLocation(`/project/${project.id}`)}
+                      data-testid={`project-card-${project.id}`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                          <FileText className="w-6 h-6 text-primary" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            {editingProjectId === project.id ? (
+                              <Input
+                                value={editingTitle}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                onBlur={() => saveEditingTitle(project.id)}
+                                onKeyDown={(e) => {
+                                  e.stopPropagation();
+                                  if (e.key === "Enter") saveEditingTitle(project.id);
+                                  if (e.key === "Escape") cancelEditingTitle();
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="h-8 max-w-[240px] font-semibold"
+                                autoFocus
+                                data-testid={`input-edit-project-title-${project.id}`}
+                              />
+                            ) : (
+                              <>
+                                <h3
+                                  className="font-semibold truncate cursor-pointer hover:text-primary rounded px-1 -mx-1 min-w-0"
+                                  onClick={(e) => startEditingTitle(project, e)}
+                                  title="Click to edit title"
+                                >
+                                  {project.name || "Untitled Project"}
+                                </h3>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7 flex-shrink-0 text-muted-foreground hover:text-foreground"
+                                  onClick={(e) => startEditingTitle(project, e)}
+                                  data-testid={`button-edit-project-title-${project.id}`}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </Button>
+                              </>
+                            )}
+                            <Badge variant="secondary" className="text-xs">
+                              Step {project.currentStep}/{project.isChatOption ? 6 : 5}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                            <span>{project.currentStep === 6 ? "Chat with Portfolio" : STEP_LABELS[Math.min(project.currentStep - 1, 4)]}</span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              {formatDate(project.updatedAt)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-7 w-7 flex-shrink-0 text-muted-foreground hover:text-foreground"
-                            onClick={(e) => startEditingTitle(project, e)}
-                            data-testid={`button-edit-project-title-${project.id}`}
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteId(project.id);
+                            }}
+                            data-testid={`button-delete-project-${project.id}`}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </Button>
-                        </>
-                      )}
-                      <Badge variant="secondary" className="text-xs">
-                        Step {project.currentStep}/5
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
-                      <span>{STEP_LABELS[project.currentStep - 1]}</span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {formatDate(project.updatedAt)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteId(project.id);
-                      }}
-                      data-testid={`button-delete-project-${project.id}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground" />
-                  </div>
+                          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
                 </div>
-              </Card>
-            ))}
+              </section>
+            )}
           </div>
         ) : (
           <Card className="p-12 text-center">
@@ -255,23 +359,34 @@ export default function HomePage() {
               Start by creating a new project. You'll be guided through the process of
               drafting your patent claim step by step.
             </p>
-            <Button
-              onClick={openCreateDialog}
-              disabled={createProject.isPending}
-              data-testid="button-create-first-project"
-            >
-              <Plus className="w-4 h-4 mr-2" />
-              Create Your First Project
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                onClick={() => openCreateDialog(false)}
+                disabled={createProject.isPending}
+                data-testid="button-create-first-project"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Create Your First Project
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => openCreateDialog(true)}
+                disabled={createProject.isPending}
+              >
+                Chat Option
+              </Button>
+            </div>
           </Card>
         )}
 
-        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+        <Dialog open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) setCreateAsChatOption(false); }}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>New Project</DialogTitle>
+              <DialogTitle>{createAsChatOption ? "New Chat Option Project" : "New Project"}</DialogTitle>
               <DialogDescription>
-                Enter a title for your project. You can change it later on the upload step.
+                {createAsChatOption
+                  ? "Same steps as a new project, plus a final step to chat with your portfolio. Enter a title."
+                  : "Enter a title for your project. You can change it later on the upload step."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">

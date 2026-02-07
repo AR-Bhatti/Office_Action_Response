@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, summarizePatentTitles, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation, runSynthesisPhase, runBluePencil } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation, runSynthesisPhase, runBluePencil } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
@@ -13,6 +13,9 @@ import {
   insertPriorArtReferenceSchema,
   insertClaimDraftSchema,
 } from "@shared/schema";
+import { chatStorage } from "./replit_integrations/chat/storage";
+import { PORTFOLIO_CHAT_SYSTEM_PROMPT, PORTFOLIO_CHAT_CONTEXT_MESSAGES, PORTFOLIO_CHAT_PRE_RESPONSE_REMINDER } from "./portfolio-chat-prompt";
+import { openai as portfolioOpenai } from "./ai/utils";
 
 /** Normalize patent_num to the Google Patents publication ID (e.g. US10123456B2). If input is a full URL, extract the ID. */
 function normalizePatentNum(patentNum: string): string {
@@ -192,15 +195,146 @@ export async function registerRoutes(
     }
   });
 
-  // Delete project
+  // Delete project (and its portfolio conversations)
   app.delete("/api/projects/:id", async (req: Request, res: Response) => {
     try {
       const id = parseInt(req.params.id);
+      await chatStorage.deleteConversationsByProject(id);
       await storage.deleteProject(id);
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting project:", error);
       res.status(500).json({ error: "Failed to delete project" });
+    }
+  });
+
+  // --- Portfolio chat (Chat with Portfolio step, project-scoped) ---
+  // Uses same OpenAI client as rest of app (AI_INTEGRATIONS_OPENAI_* or OPENAI_API_KEY from .env)
+
+  app.get("/api/projects/:projectId/portfolio/conversations", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const list = await chatStorage.getAllConversations(projectId);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching portfolio conversations:", error);
+      res.status(500).json({ error: "Failed to fetch conversations" });
+    }
+  });
+
+  app.post("/api/projects/:projectId/portfolio/conversations", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const { title } = req.body || {};
+      const conversation = await chatStorage.createConversation(title || "New Chat", projectId);
+      res.status(201).json(conversation);
+    } catch (error) {
+      console.error("Error creating portfolio conversation:", error);
+      res.status(500).json({ error: "Failed to create conversation" });
+    }
+  });
+
+  app.get("/api/projects/:projectId/portfolio/conversations/:id", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const id = parseInt(req.params.id);
+      const conversation = await chatStorage.getConversation(id);
+      if (!conversation || conversation.projectId !== projectId) {
+        return res.status(404).json({ error: "Conversation not found" });
+      }
+      const messages = await chatStorage.getMessagesByConversation(id);
+      res.json({ ...conversation, messages });
+    } catch (error) {
+      console.error("Error fetching portfolio conversation:", error);
+      res.status(500).json({ error: "Failed to fetch conversation" });
+    }
+  });
+
+  app.patch("/api/projects/:projectId/portfolio/conversations/:id", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const id = parseInt(req.params.id);
+      const conversation = await chatStorage.getConversation(id);
+      if (!conversation || conversation.projectId !== projectId) {
+        return res.status(404).json({ error: "Conversation not found" });
+      }
+      const { title } = req.body || {};
+      const updated = await chatStorage.updateConversation(id, typeof title === "string" && title.trim() ? { title: title.trim() } : {});
+      if (!updated) return res.status(404).json({ error: "Conversation not found" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating portfolio conversation:", error);
+      res.status(500).json({ error: "Failed to update conversation" });
+    }
+  });
+
+  app.delete("/api/projects/:projectId/portfolio/conversations/:id", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const id = parseInt(req.params.id);
+      const conversation = await chatStorage.getConversation(id);
+      if (!conversation || conversation.projectId !== projectId) {
+        return res.status(404).json({ error: "Conversation not found" });
+      }
+      await chatStorage.deleteConversation(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting portfolio conversation:", error);
+      res.status(500).json({ error: "Failed to delete conversation" });
+    }
+  });
+
+  app.post("/api/projects/:projectId/portfolio/conversations/:id/messages", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(req.params.projectId);
+      const conversationId = parseInt(req.params.id);
+      const { content } = req.body || {};
+      const conversation = await chatStorage.getConversation(conversationId);
+      if (!conversation || conversation.projectId !== projectId) {
+        return res.status(404).json({ error: "Conversation not found" });
+      }
+      await chatStorage.createMessage(conversationId, "user", content);
+      const dbMessages = await chatStorage.getMessagesByConversation(conversationId);
+      const conversationMessages = dbMessages.map((m) => ({
+        role: m.role as "user" | "assistant",
+        content: m.content,
+      }));
+      // Prepend system prompt and the 4 context user messages; append hidden pre-response reminder (user never sees it)
+      const messages: { role: "system" | "user" | "assistant"; content: string }[] = [
+        { role: "system", content: PORTFOLIO_CHAT_SYSTEM_PROMPT },
+        ...PORTFOLIO_CHAT_CONTEXT_MESSAGES,
+        ...conversationMessages,
+        { role: "user", content: PORTFOLIO_CHAT_PRE_RESPONSE_REMINDER },
+      ];
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      const stream = await portfolioOpenai.chat.completions.create({
+        model: "gpt-4.1",
+        messages,
+        stream: true,
+        max_tokens: 32768,
+        temperature: 1,
+      });
+      let fullResponse = "";
+      for await (const chunk of stream) {
+        const text = chunk.choices[0]?.delta?.content || "";
+        if (text) {
+          fullResponse += text;
+          res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+        }
+      }
+      await chatStorage.createMessage(conversationId, "assistant", fullResponse);
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    } catch (error) {
+      console.error("Error sending portfolio message:", error);
+      if (res.headersSent) {
+        res.write(`data: ${JSON.stringify({ error: "Failed to send message" })}\n\n`);
+        res.end();
+      } else {
+        res.status(500).json({ error: "Failed to send message" });
+      }
     }
   });
 
@@ -277,7 +411,9 @@ export async function registerRoutes(
       const selectedFiles = files.filter(f => f.selected);
       
       if (selectedFiles.length === 0) {
-        return res.status(400).json({ error: "No files selected for analysis" });
+        const msg = "No files selected for analysis";
+        console.warn("[analyze] 400:", msg);
+        return res.status(400).json({ error: msg });
       }
 
       // Check if any files have actual content (not just error messages)
@@ -288,9 +424,9 @@ export async function registerRoutes(
       );
       
       if (filesWithContent.length === 0) {
-        return res.status(400).json({ 
-          error: "No readable content found in selected files. Please upload PDF, Word (.docx), or text files containing text content." 
-        });
+        const msg = "No readable content found in selected files. Please upload PDF, Word (.docx), or text files containing text content.";
+        console.warn("[analyze] 400:", msg);
+        return res.status(400).json({ error: msg });
       }
 
       // Combine file contents
@@ -300,9 +436,9 @@ export async function registerRoutes(
       }
 
       if (!documentContent.trim() || documentContent.trim().length < 50) {
-        return res.status(400).json({ 
-          error: "Extracted content is too short for analysis. Please ensure your documents contain sufficient text describing the invention." 
-        });
+        const msg = "Extracted content is too short for analysis. Please ensure your documents contain sufficient text describing the invention.";
+        console.warn("[analyze] 400:", msg);
+        return res.status(400).json({ error: msg });
       }
 
       // Run problem and invention-description prompts in parallel (Gemini 3 Pro, temp 0.3)
@@ -519,6 +655,17 @@ export async function registerRoutes(
         analysis.summary ?? ""
       );
 
+      // TEMPORARY: log full Prior Art Report to console for copy/paste — remove when done
+      const conceptLegend = concepts
+        .map((c, i) => `  ${i}: ${c.title}${c.description ? ` — ${c.description}` : ""}`)
+        .join("\n");
+      console.log(
+        "\n========== FULL PRIOR ART REPORT (copy below) ==========\n" +
+        "Core concepts (concept_idx in matrix = row index below):\n" + conceptLegend + "\n\n" +
+        raw +
+        "\n========== END PRIOR ART REPORT ==========\n"
+      );
+
       // Parse ## Structured data JSON block, or fallback: any JSON object with "references" and "matrix"
       const debugPriorArt = process.env.DEBUG_PRIOR_ART;
       if (debugPriorArt) console.debug("[prior-art] Raw response length:", raw.length);
@@ -558,14 +705,14 @@ export async function registerRoutes(
         console.debug("[prior-art] JSON extracted:", jsonStr ? `${jsonStr.length} chars` : "no");
       }
 
-      let references: { patent_num: string; title: string; description: string }[] = [];
+      let references: { patent_num: string; title: string; description: string; short_title?: string }[] = [];
       let matrix: { ref_idx: number; concept_idx: number; status: string; explanation: string }[] = [];
       let parseError: unknown = null;
       if (jsonStr) {
         const jsonToParse = fixJsonEscapes(jsonStr);
         try {
           const parsed = JSON.parse(jsonToParse) as {
-            references?: { patent_num?: string; title?: string; description?: string }[];
+            references?: { patent_num?: string; title?: string; description?: string; short_title?: string }[];
             matrix?: { ref_idx?: number; concept_idx?: number; status?: string; explanation?: string }[];
           };
           references = Array.isArray(parsed.references)
@@ -575,6 +722,7 @@ export async function registerRoutes(
                   patent_num: String(r.patent_num ?? r.title ?? ""),
                   title: String(r.title ?? r.patent_num ?? ""),
                   description: r.description ? String(r.description) : "",
+                  short_title: r.short_title ? String(r.short_title).trim() : undefined,
                 }))
             : [];
           matrix = Array.isArray(parsed.matrix)
@@ -617,17 +765,11 @@ export async function registerRoutes(
         const { title: fetchedTitle } = fetched[i] ?? {};
         return fetchedTitle ?? ref.title ?? patentNums[i];
       });
-      let shortTitles = fullTitles;
-      try {
-        shortTitles = await summarizePatentTitles(fullTitles);
-      } catch {
-        /* fall back to full titles, then truncate below */
-      }
       for (let i = 0; i < references.length; i++) {
         const ref = references[i];
         const patentNum = patentNums[i];
         const { description: fetchedDesc } = fetched[i] ?? {};
-        const title = toShortTitle(shortTitles[i] ?? fullTitles[i], 7);
+        const title = toShortTitle(ref.short_title ?? fullTitles[i], 7);
         const description = fetchedDesc ?? ref.description ?? undefined;
         const priorArt = await storage.createPriorArtReference({
           projectId,

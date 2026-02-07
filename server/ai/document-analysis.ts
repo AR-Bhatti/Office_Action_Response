@@ -326,12 +326,14 @@ Step 2: Build a list of the MOST similar patent families to the invention (pick 
 
 Step 3: Compile those results in a references_matrix with columns for each of the core concepts and rows for each search result. Each cell should say whether the patent teaches the concept (yes, partially, no) and an explanation. Use the chassis and the problem statement to help inform your assessment.
 
+Step 4: For each reference, provide a short_title: a brief title of 7 words or fewer that describes what that patent's invention is. Do not include the patent number or "Google Patents" in the short title. Good examples: "High Temp Alloys in Industrial Machinery", "Vibration Dampening System", "PSF Boundary".
+
 Output:
 References matrix.
 
 At the end of your response, include ## Structured data and then a JSON code block (\`\`\`json ... \`\`\`) with exactly this shape so it can be parsed:
-{"references": [{"patent_num": "US10123456B2"}], "matrix": [{"ref_idx": 0, "concept_idx": 0, "status": "yes"|"partially"|"no", "explanation": "string"}]}
-- references: array of objects. Every entry MUST include "patent_num" with the exact publication number (e.g. US10123456B2, EP1234567A1, WO2020123456A1). Do not omit or abbreviate patent numbers—they are used to link to each patent in the table. Order = relevance order = matrix row order (ref_idx 0 = references[0]).
+{"references": [{"patent_num": "US10123456B2", "short_title": "Brief title (7 words or fewer)"}], "matrix": [{"ref_idx": 0, "concept_idx": 0, "status": "yes"|"partially"|"no", "explanation": "string"}]}
+- references: array of objects. Every entry MUST include "patent_num" (exact publication number, e.g. US10123456B2, EP1234567A1, WO2020123456A1) and "short_title" (string, 7 words or fewer describing the invention; no patent number). Order = relevance order = matrix row order (ref_idx 0 = references[0]).
 - matrix: one object per cell (ref_idx, concept_idx, status, explanation). Include every reference and every concept. Return in English. The \`\`\`json block is required.`;
 
 /**

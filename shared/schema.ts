@@ -26,6 +26,7 @@ export const projects = pgTable("projects", {
   wantsPriorArt: boolean("wants_prior_art").default(false),
   claimBreadth: text("claim_breadth").default("medium"),
   preferredModel: text("preferred_model").default("openai"),
+  isChatOption: boolean("is_chat_option").default(false),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });

@@ -14,6 +14,7 @@ import { ConceptList } from "@/components/concept-list";
 import { PriorArtMatrix } from "@/components/prior-art-matrix";
 import { ClaimEditor } from "@/components/claim-editor";
 import { ProjectDataView } from "@/components/project-data-view";
+import { ChatWithPortfolio } from "@/components/chat-with-portfolio";
 import {
   Sheet,
   SheetContent,
@@ -41,6 +42,8 @@ const STEPS = [
   { id: 5, name: "Claim Draft", description: "Review and edit" },
 ];
 
+const CHAT_PORTFOLIO_STEP = { id: 6, name: "Chat with Portfolio", description: "Chat about your portfolio" };
+
 export default function WizardPage({ projectId }: { projectId: number }) {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -58,6 +61,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
   });
 
   const currentStep = data?.project?.currentStep || 1;
+  const isChatOption = !!data?.project?.isChatOption;
   // Prior art is always enabled; toggle is hidden and we set wantsPriorArt: true when moving to step 2
   const wantsPriorArt = true;
 
@@ -157,7 +161,17 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     setIsAnalyzing(true);
     try {
       const res = await fetch(`/api/projects/${projectId}/analyze`, { method: "POST", credentials: "include", signal });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        const text = await res.text();
+        let message = text;
+        try {
+          const body = JSON.parse(text) as { error?: string };
+          if (body?.error) message = body.error;
+        } catch {
+          /* use raw text */
+        }
+        throw new Error(message);
+      }
       const json = (await res.json()) as { success: boolean; analysis?: ProjectData["analysis"]; concepts?: ProjectData["concepts"] };
       if (signal.aborted) return;
       if (json.analysis || json.concepts) {
@@ -176,7 +190,8 @@ export default function WizardPage({ projectId }: { projectId: number }) {
       toast({ title: "Analysis complete", description: "Your documents have been analyzed" });
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
-      toast({ title: "Analysis failed", description: "Please try again", variant: "destructive" });
+      const description = error instanceof Error ? error.message : "Please try again";
+      toast({ title: "Analysis failed", description, variant: "destructive" });
     } finally {
       generationAbortRef.current = null;
       setIsAnalyzing(false);
@@ -405,6 +420,12 @@ export default function WizardPage({ projectId }: { projectId: number }) {
       await updateProject.mutateAsync({ currentStep: 5 });
       return;
     }
+
+    // From step 5, if Chat Option flow, advance to step 6 (Chat with Portfolio)
+    if (currentStep === 5 && isChatOption) {
+      await updateProject.mutateAsync({ currentStep: 6 });
+      return;
+    }
     
     await updateProject.mutateAsync({ currentStep: nextStep });
   };
@@ -424,6 +445,8 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     }
     await updateProject.mutateAsync({ currentStep: prevStep });
   };
+
+  const handleFinish = () => setLocation("/");
 
   if (isLoading) {
     return (
@@ -448,7 +471,10 @@ export default function WizardPage({ projectId }: { projectId: number }) {
     );
   }
 
-  const displayedSteps = wantsPriorArt ? STEPS : STEPS.filter(s => s.id !== 3);
+  const displayedSteps = [
+    ...(wantsPriorArt ? STEPS : STEPS.filter(s => s.id !== 3)),
+    ...(isChatOption ? [CHAT_PORTFOLIO_STEP] : []),
+  ];
 
   const canContinue = () => {
     switch (currentStep) {
@@ -460,10 +486,16 @@ export default function WizardPage({ projectId }: { projectId: number }) {
         return true;
       case 4:
         return data.concepts.filter(c => c.selected).length > 0;
+      case 5:
+        return true;
+      case 6:
+        return true;
       default:
         return false;
     }
   };
+
+  const lastStep = isChatOption ? 6 : 5;
 
   return (
     <div className="min-h-screen bg-background">
@@ -713,6 +745,19 @@ export default function WizardPage({ projectId }: { projectId: number }) {
           </div>
         )}
 
+        {/* Step 6: Chat with Portfolio (Chat Option only) */}
+        {currentStep === 6 && isChatOption && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold">Chat with Portfolio</h2>
+              <p className="text-muted-foreground mt-1">
+                Discuss your portfolio with AI. Create chats, ask questions, and explore your patents.
+              </p>
+            </div>
+            <ChatWithPortfolio projectId={projectId} />
+          </div>
+        )}
+
         {/* Step 5: Claim Draft */}
         {currentStep === 5 && (
           <div className="space-y-6">
@@ -766,7 +811,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
             Back
           </Button>
 
-          {currentStep < 5 ? (
+          {currentStep < lastStep ? (
             <Button
               onClick={handleNext}
               disabled={!canContinue() || isAnalyzing || isGeneratingClaim || isRunningAbstractionLadder || isSearchingPriorArt || isRunningConceptRecommendation}
@@ -780,7 +825,7 @@ export default function WizardPage({ projectId }: { projectId: number }) {
             </Button>
           ) : (
             <Button
-              onClick={() => setLocation("/")}
+              onClick={handleFinish}
               data-testid="button-finish"
             >
               <FileText className="w-4 h-4 mr-2" />
