@@ -40,6 +40,9 @@ export async function analyzeReferenceAgainstConcepts(
 
   const userContent = `Prior Art Reference:\nTitle: ${reference.title}\nDescription: ${reference.description || "N/A"}\n\nConcepts to analyze:\n${concepts.map((c, i) => `${i + 1}. ${c.title}`).join("\n")}`;
 
+  console.log("[AI Matrix Analysis - Reference vs Concepts] --- SYSTEM PROMPT ---\n", SYSTEM_PROMPT);
+  console.log("[AI Matrix Analysis - Reference vs Concepts] --- USER MESSAGE ---\n", userContent);
+
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 2048,
@@ -55,5 +58,8 @@ export async function analyzeReferenceAgainstConcepts(
     throw new Error("No response from AI");
   }
 
-  return JSON.parse(content) as MatrixAnalysisResult;
+  console.log("[AI Matrix Analysis - Reference vs Concepts] --- RAW RESPONSE ---\n", content);
+  const result = JSON.parse(content) as MatrixAnalysisResult;
+  console.log("[AI Matrix Analysis - Reference vs Concepts] --- PARSED RESULT ---\n", JSON.stringify(result, null, 2));
+  return result;
 }

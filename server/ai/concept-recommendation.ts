@@ -121,7 +121,9 @@ ${recommendationText}
 
 Return only the JSON object with key "recommendedConceptNumbers".`;
 
+  console.log("[AI Concept Recommendation - Extract Concept Numbers] --- PROMPT ---\n", prompt);
   const raw = await callGemini(prompt, 0.1);
+  console.log("[AI Concept Recommendation - Extract Concept Numbers] --- RAW RESPONSE ---\n", raw);
   const trimmed = raw.trim();
   const jsonMatch = trimmed.match(/\{[\s\S]*\}/);
   if (!jsonMatch) return [];
@@ -158,7 +160,9 @@ Prior Art Matrix:
 ${input.priorArtMatrixText || "(No matrix provided)"}`;
 
   const fullPrompt = `${CONCEPT_RECOMMENDATION_SYSTEM}\n\n---\n\n${userContent}`;
+  console.log("[AI Concept Recommendation] --- FULL PROMPT ---\n", fullPrompt);
   const raw = await callGemini(fullPrompt, 1);
+  console.log("[AI Concept Recommendation] --- RAW RESPONSE ---\n", raw);
 
   const recMatch = raw.match(/##\s*Recommendation\s*\n([\s\S]*?)(?=\n##\s*Justification|$)/i);
   const justMatch = raw.match(/##\s*Justification\s*\n([\s\S]*?)$/im);
@@ -167,5 +171,7 @@ ${input.priorArtMatrixText || "(No matrix provided)"}`;
 
   const recommendedConceptNumbers = await extractRecommendedConceptNumbers(recommendation, input.coreConcepts);
 
-  return { recommendation, justification, recommendedConceptNumbers };
+  const result = { recommendation, justification, recommendedConceptNumbers };
+  console.log("[AI Concept Recommendation] --- PARSED RESULT ---\n", JSON.stringify(result, null, 2));
+  return result;
 }

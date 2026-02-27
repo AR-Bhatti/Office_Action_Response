@@ -48,6 +48,35 @@ export function extractJsonObject(raw: string): string {
   return text.slice(start, end + 1);
 }
 
+/** Extract a JSON array from AI response that may be wrapped in markdown code blocks or have trailing text. */
+export function extractJsonArray(raw: string): string {
+  let text = raw.trim();
+  const codeBlockMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (codeBlockMatch) {
+    text = codeBlockMatch[1].trim();
+  }
+  const start = text.indexOf("[");
+  if (start === -1) {
+    throw new Error("No JSON array found in response");
+  }
+  let depth = 0;
+  let end = -1;
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === "[" || text[i] === "{") depth++;
+    else if (text[i] === "]" || text[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end === -1) {
+    throw new Error("Unbalanced brackets in JSON response");
+  }
+  return text.slice(start, end + 1);
+}
+
 /** Get client and model based on user preference (used by prompt modules). */
 export function getAIClient(preferredModel?: string) {
   const isGeminiAvailable = !!(

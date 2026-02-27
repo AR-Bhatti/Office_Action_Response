@@ -355,7 +355,7 @@ Search Plan:\n${searchPlanText}
 
 Return ONLY a JSON object with key "patent_search": array of { "prior_art_patent_num", "prior_art_title", "concept_count", "concept_list", "overlap_strength" (array of "Explicit"|"Generic"|"Weak"), "prior_art_patent_summary" }. No markdown.`;
   const response = await genai.models.generateContent({
-    model: "gemini-2.0-flash",
+    model: "gemini-2.5-flash",
     contents: prompt,
     config: { tools: [{ googleSearch: {} }], temperature: 0.2 },
   });
@@ -412,7 +412,7 @@ Search Plan:\n${searchPlanText}
 
 Return ONLY a JSON object with key "npl_search": array of { "prior_art_title", "prior_art_link", "concept_count", "concept_list", "overlap_strength" (array of "Explicit"|"Generic"|"Weak"), "prior_art_npl_summary" }. No markdown.`;
   const response = await genai.models.generateContent({
-    model: "gemini-2.0-flash",
+    model: "gemini-2.5-flash",
     contents: prompt,
     config: { tools: [{ googleSearch: {} }], temperature: 0.2 },
   });

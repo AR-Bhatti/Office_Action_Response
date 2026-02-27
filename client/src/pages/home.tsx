@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Plus, FileText, Clock, ChevronRight, Trash2, Sparkles, Pencil } from "lucide-react";
+import { Plus, FileText, Clock, ChevronRight, Trash2, Sparkles, Pencil, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +55,7 @@ export default function HomePage() {
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [showAllSuggestedPartners, setShowAllSuggestedPartners] = useState(false);
 
   const { data: projects, isLoading } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
@@ -154,23 +155,74 @@ export default function HomePage() {
               Create and manage your patent claim drafting projects
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={() => openCreateDialog(true)}
-              disabled={createProject.isPending}
-              data-testid="button-chat-option"
-            >
-              Chat Option
-            </Button>
-            <Button
-              onClick={() => openCreateDialog(false)}
-              disabled={createProject.isPending}
-              data-testid="button-new-project"
-            >
-              <Plus className="w-4 h-4 mr-2" />
-              New Project
-            </Button>
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setLocation("/suggested-partners-commercial-split")}
+                data-testid="button-suggested-partners-commercial-split"
+              >
+                <Users className="w-4 h-4 mr-2" />
+                Suggested Partners (Commercial Application Split)
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => openCreateDialog(true)}
+                disabled={createProject.isPending}
+                data-testid="button-chat-option"
+              >
+                Chat Option
+              </Button>
+              <Button
+                onClick={() => openCreateDialog(false)}
+                disabled={createProject.isPending}
+                data-testid="button-new-project"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                New Project
+              </Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAllSuggestedPartners((v) => !v)}
+                data-testid="button-see-all-suggested-partners"
+              >
+                {showAllSuggestedPartners ? "See less" : "See All"}
+              </Button>
+              {showAllSuggestedPartners && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners")}
+                    data-testid="button-suggested-partners"
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners-just-links")}
+                    data-testid="button-suggested-partners-just-links"
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners (Just Links)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners-updated-prompt")}
+                    data-testid="button-suggested-partners-updated-prompt"
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners (Updated Prompt)
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -370,11 +422,55 @@ export default function HomePage() {
               </Button>
               <Button
                 variant="outline"
+                onClick={() => setLocation("/suggested-partners-commercial-split")}
+              >
+                <Users className="w-4 h-4 mr-2" />
+                Suggested Partners (Commercial Application Split)
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => openCreateDialog(true)}
                 disabled={createProject.isPending}
               >
                 Chat Option
               </Button>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAllSuggestedPartners((v) => !v)}
+              >
+                {showAllSuggestedPartners ? "See less" : "See All"}
+              </Button>
+              {showAllSuggestedPartners && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners")}
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners-just-links")}
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners (Just Links)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLocation("/suggested-partners-updated-prompt")}
+                  >
+                    <Users className="w-4 h-4 mr-2" />
+                    Suggested Partners (Updated Prompt)
+                  </Button>
+                </>
+              )}
             </div>
           </Card>
         )}

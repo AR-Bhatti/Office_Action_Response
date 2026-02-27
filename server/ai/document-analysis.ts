@@ -10,7 +10,59 @@ const BACKGROUND_PROBLEM_INSTRUCTION = `Based on "invention" below, public infor
 /** Prompt used after Upload Documents: invention description, Gemini, temp 0.3. Run in parallel with problem prompt. */
 const INVENTION_DESCRIPTION_INSTRUCTION = `Based on "invention" below, explain the technical features of the invention. Do not begin with "The Invention is." Instead, just start explaining the invention. Do not use marketing language, just explain in clear, straightforward terms. Your response should be a single, concise paragraph. Return the response in English language.`;
 
-async function callGemini(prompt: string, temperature = 0.3): Promise<string> {
+/** Timeout and retry for Gemini to avoid long hangs and handle 503 / fetch failures. */
+const GEMINI_TIMEOUT_MS = 120_000; // 2 min for normal calls
+const GEMINI_WEB_SEARCH_TIMEOUT_MS = 180_000; // 3 min for prior-art (web search is slower)
+const GEMINI_MAX_RETRIES = 3;
+const GEMINI_INITIAL_RETRY_DELAY_MS = 3000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} request timed out after ${ms / 1000}s`)), ms)
+    ),
+  ]);
+}
+
+function isRetryableGeminiError(err: unknown): boolean {
+  if (err instanceof Error) {
+    const msg = err.message.toLowerCase();
+    if (msg.includes("fetch failed") || msg.includes("econnreset") || msg.includes("etimedout")) return true;
+    if (msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand")) return true;
+  }
+  const status = (err as { status?: number })?.status;
+  if (status === 503 || status === 429) return true;
+  return false;
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  options: { maxRetries: number; label: string; timeoutMs: number }
+): Promise<T> {
+  const { maxRetries, label, timeoutMs } = options;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await withTimeout(fn(), timeoutMs, label);
+    } catch (e) {
+      lastErr = e;
+      if (attempt < maxRetries && isRetryableGeminiError(e)) {
+        const delay = GEMINI_INITIAL_RETRY_DELAY_MS * Math.pow(2, attempt);
+        console.warn(
+          `[Gemini] ${label} attempt ${attempt + 1} failed (retryable), retrying in ${delay}ms:`,
+          e instanceof Error ? e.message : String(e)
+        );
+        await new Promise((r) => setTimeout(r, delay));
+      } else {
+        throw e;
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function callGeminiOnce(prompt: string, temperature: number): Promise<string> {
   const apiKey = process.env.GOOGLE_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
@@ -29,8 +81,15 @@ async function callGemini(prompt: string, temperature = 0.3): Promise<string> {
   return content;
 }
 
-/** Calls Gemini with Google Search grounding. Use for prior art so the model can find real patent publication numbers. */
-async function callGeminiWithWebSearch(prompt: string, temperature: number): Promise<string> {
+async function callGemini(prompt: string, temperature = 0.3): Promise<string> {
+  return withRetry(() => callGeminiOnce(prompt, temperature), {
+    maxRetries: GEMINI_MAX_RETRIES,
+    label: "Gemini",
+    timeoutMs: GEMINI_TIMEOUT_MS,
+  });
+}
+
+async function callGeminiWithWebSearchOnce(prompt: string, temperature: number): Promise<string> {
   const apiKey = process.env.GOOGLE_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
@@ -47,6 +106,15 @@ async function callGeminiWithWebSearch(prompt: string, temperature: number): Pro
   const content = response.text?.trim();
   if (!content) throw new Error("No response from Gemini");
   return content;
+}
+
+/** Calls Gemini with Google Search grounding. Use for prior art so the model can find real patent publication numbers. */
+async function callGeminiWithWebSearch(prompt: string, temperature: number): Promise<string> {
+  return withRetry(() => callGeminiWithWebSearchOnce(prompt, temperature), {
+    maxRetries: GEMINI_MAX_RETRIES,
+    label: "Gemini (prior-art)",
+    timeoutMs: GEMINI_WEB_SEARCH_TIMEOUT_MS,
+  });
 }
 
 /** Calls Perplexity Chat Completions (web-grounded). Use for prior art so results use live search via Perplexity, not training data. */
@@ -93,7 +161,10 @@ async function callPerplexity(prompt: string, temperature = 0.3): Promise<string
  */
 export async function generateProblemBackground(documentContent: string): Promise<string> {
   const prompt = `${BACKGROUND_PROBLEM_INSTRUCTION}\n\nInvention:\n\n${documentContent}`;
-  return callGemini(prompt);
+  console.log("[AI Document Analysis - Problem Background] --- PROMPT ---\n", prompt);
+  const raw = await callGemini(prompt);
+  console.log("[AI Document Analysis - Problem Background] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /**
@@ -102,7 +173,10 @@ export async function generateProblemBackground(documentContent: string): Promis
  */
 export async function generateInventionDescription(documentContent: string): Promise<string> {
   const prompt = `${INVENTION_DESCRIPTION_INSTRUCTION}\n\nInvention:\n\n${documentContent}`;
-  return callGemini(prompt);
+  console.log("[AI Document Analysis - Invention Description] --- PROMPT ---\n", prompt);
+  const raw = await callGemini(prompt);
+  console.log("[AI Document Analysis - Invention Description] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /** Decomposition task: run after problem and invention description, before Analysis page is shown. Temp 1. */
@@ -150,7 +224,10 @@ ${inventionDescription}
 Invention Documents:
 ${documentContent}`;
 
-  return callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Core Concepts Decomposition] --- PROMPT ---\n", prompt);
+  const raw = await callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Core Concepts Decomposition] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /** Structured output from decomposition: core concepts and elements classification table. */
@@ -180,7 +257,10 @@ export async function extractStructuredDecomposition(
     return { coreConcepts: [], elementsTable: [] };
   }
   try {
-    const raw = await callGemini(EXTRACT_STRUCTURED_PROMPT + decompositionText, 0.2);
+    const prompt = EXTRACT_STRUCTURED_PROMPT + decompositionText;
+    console.log("[AI Document Analysis - Extract Structured Decomposition] --- PROMPT ---\n", prompt);
+    const raw = await callGemini(prompt, 0.2);
+    console.log("[AI Document Analysis - Extract Structured Decomposition] --- RAW RESPONSE ---\n", raw);
     const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const parsed = JSON.parse(jsonStr) as {
       coreConcepts?: { title?: string; description?: string }[];
@@ -200,7 +280,9 @@ export async function extractStructuredDecomposition(
             tag: validTags.has(String(r.tag).trim()) ? String(r.tag).trim() : "Optional",
           }))
       : [];
-    return { coreConcepts, elementsTable };
+    const result = { coreConcepts, elementsTable };
+    console.log("[AI Document Analysis - Extract Structured Decomposition] --- PARSED RESULT ---\n", JSON.stringify(result, null, 2));
+    return result;
   } catch {
     return { coreConcepts: [], elementsTable: [] };
   }
@@ -261,7 +343,10 @@ ${problemStatement || "(None provided)"}
 
 Documents Summary:
 ${documentContent}`;
-  return callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Abstraction Ladder] --- PROMPT ---\n", prompt);
+  const raw = await callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Abstraction Ladder] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /** Context chassis process: run after abstraction ladder. Uses only Table 1 (surviving elements) from abstraction ladder output. */
@@ -314,7 +399,10 @@ ${CONTEXT_CHASSIS_INPUT_NOTE}
 
 Elements Table (abstraction ladder output — use only the surviving elements table):
 ${abstractionLadderOutput}`;
-  return callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Context Chassis] --- PROMPT ---\n", prompt);
+  const raw = await callGemini(prompt, 1);
+  console.log("[AI Document Analysis - Context Chassis] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /** Prior art search: single Gemini prompt with Google Search. Model returns narrative + references matrix as JSON; we fetch title/description from Google Patents and link by patent_num. */
@@ -363,7 +451,10 @@ ${problemStatement || "(None provided)"}
 
 Invention Summary:
 ${inventionSummary || "(None provided)"}`;
-  return callGeminiWithWebSearch(prompt, 1);
+  console.log("[AI Document Analysis - Prior Art Search Single] --- PROMPT ---\n", prompt);
+  const raw = await callGeminiWithWebSearch(prompt, 1);
+  console.log("[AI Document Analysis - Prior Art Search Single] --- RAW RESPONSE ---\n", raw);
+  return raw;
 }
 
 /** Optional: summarize patent titles to 7 words or fewer describing the invention. Returns original titles on failure or if no API key. */
@@ -381,7 +472,9 @@ Good examples of short titles: "High Temp Alloys in Industrial Machinery", "Vibr
 
 Titles:
 ${list}`;
+    console.log("[AI Document Analysis - Summarize Patent Titles] --- PROMPT ---\n", prompt);
     const raw = await callGemini(prompt, 0.2);
+    console.log("[AI Document Analysis - Summarize Patent Titles] --- RAW RESPONSE ---\n", raw);
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return fullTitles;
     const obj = JSON.parse(jsonMatch[0]) as Record<string, string>;
@@ -410,7 +503,9 @@ export async function extractChassisLevel2Elements(
   if (!contextChassisOutput?.trim()) return "";
   try {
     const prompt = EXTRACT_CHASSIS_LEVEL2_PROMPT + contextChassisOutput.trim();
+    console.log("[AI Document Analysis - Extract Chassis Level2] --- PROMPT ---\n", prompt);
     const response = await callGemini(prompt, 0.2);
+    console.log("[AI Document Analysis - Extract Chassis Level2] --- RAW RESPONSE ---\n", response);
     return response?.trim() ?? "";
   } catch {
     return "";

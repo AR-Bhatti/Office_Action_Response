@@ -5,13 +5,14 @@ import path from "path";
 import fs from "fs/promises";
 import { z } from "zod";
 import { storage } from "./storage";
-import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation, runSynthesisPhase, runBluePencil } from "./ai";
+import { generateProblemBackground, generateInventionDescription, generateCoreConceptsDecomposition, extractStructuredDecomposition, runAbstractionLadder, runContextChassis, runPriorArtSearchSingle, extractChassisLevel2Elements, analyzeReferenceAgainstConcepts, generateIndependentClaim, runConceptRecommendation, runSynthesisPhase, runBluePencil, runSuggestedPartnerSearchOnce, runSuggestedPartnerSearchOnceGeminiUpdatedPrompt, runSuggestedPartnerSearchOnceGeminiCommercialSplit, mergePartnerLists, runSuggestedPartnerCompare, runSuggestedPartnerRanking, runCompanyEnrichment } from "./ai";
 import { parseDocument } from "./document-parser";
 import {
   insertProjectSchema,
   insertConceptSchema,
   insertPriorArtReferenceSchema,
   insertClaimDraftSchema,
+  insertSuggestedPartnerProjectSchema,
 } from "@shared/schema";
 import { chatStorage } from "./replit_integrations/chat/storage";
 import { PORTFOLIO_CHAT_SYSTEM_PROMPT, PORTFOLIO_CHAT_CONTEXT_MESSAGES, PORTFOLIO_CHAT_PRE_RESPONSE_REMINDER } from "./portfolio-chat-prompt";
@@ -208,6 +209,1312 @@ export async function registerRoutes(
     }
   });
 
+  // --- Suggested Partner projects ---
+  const updateSuggestedPartnerSchema = insertSuggestedPartnerProjectSchema.partial();
+
+  app.get("/api/suggested-partner-projects", async (req: Request, res: Response) => {
+    try {
+      const list = await storage.getAllSuggestedPartnerProjects("default");
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching suggested partner projects:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner projects" });
+    }
+  });
+
+  app.post("/api/suggested-partner-projects", async (req: Request, res: Response) => {
+    try {
+      const body = {
+        name: (req.body?.name ?? "Untitled Suggested Partner").trim() || "Untitled Suggested Partner",
+        variant: "default" as const,
+        disclosureSummary: req.body?.disclosureSummary ?? "",
+        commercialApplications: Array.isArray(req.body?.commercialApplications) ? req.body.commercialApplications : [],
+      };
+      const validationResult = insertSuggestedPartnerProjectSchema.safeParse(body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.createSuggestedPartnerProject(validationResult.data);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating suggested partner project:", error);
+      res.status(500).json({ error: "Failed to create suggested partner project" });
+    }
+  });
+
+  app.get("/api/suggested-partner-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, "default");
+      if (!project) return res.status(404).json({ error: "Suggested partner project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error fetching suggested partner project:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner project" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, "default");
+      if (!existing) return res.status(404).json({ error: "Suggested partner project not found" });
+      const validationResult = updateSuggestedPartnerSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.updateSuggestedPartnerProject(id, validationResult.data);
+      if (!project) return res.status(404).json({ error: "Suggested partner project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error updating suggested partner project:", error);
+      res.status(500).json({ error: "Failed to update suggested partner project" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, "default");
+      if (!existing) return res.status(404).json({ error: "Suggested partner project not found" });
+      await storage.deleteSuggestedPartnerProject(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting suggested partner project:", error);
+      res.status(500).json({ error: "Failed to delete suggested partner project" });
+    }
+  });
+
+  /** Run GPT-5.2 + web search partner search 5 times in parallel; save outputs to project and return updated project. */
+  app.post("/api/suggested-partner-projects/:id/run-partner-search", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, "default");
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner project not found" });
+      }
+      const disclosureSummary = project.disclosureSummary ?? "";
+      const commercialApplications = Array.isArray(project.commercialApplications) ? project.commercialApplications : [];
+
+      const runOnce = () =>
+        runSuggestedPartnerSearchOnce(disclosureSummary, commercialApplications);
+
+      const outputs = await Promise.all([runOnce(), runOnce(), runOnce(), runOnce(), runOnce()]);
+
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        partnerSearchRunOutputs: outputs,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error running suggested partner search:", error);
+      res.status(500).json({
+        error: "Failed to run partner search",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  /** Merge 5 partner-search outputs into one unique company list (GPT-4.1, temp 0.2); save to project and return. */
+  app.post("/api/suggested-partner-projects/:id/merge-partner-lists", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, "default");
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner project not found" });
+      }
+      const outputs = project.partnerSearchRunOutputs ?? [];
+      if (!Array.isArray(outputs) || outputs.length === 0) {
+        return res.status(400).json({ error: "No partner search outputs to merge. Run the partner search first." });
+      }
+      const merged = await mergePartnerLists(outputs);
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        mergedCompanies: merged.companies,
+        partnerSearchListCounts: merged.listCounts,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error merging partner lists:", error);
+      res.status(500).json({
+        error: "Failed to merge partner lists",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  /** Run comparison: paste list vs merged list (GPT-4.1, temp 0.3); save and return comparison. */
+  app.post("/api/suggested-partner-projects/:id/compare", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, "default");
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner project not found" });
+      }
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) {
+        return res.status(400).json({ error: "No merged list. Run Continue on the results page first." });
+      }
+      const pastedList = typeof req.body?.pastedList === "string" ? req.body.pastedList.trim() : "";
+      if (!pastedList) {
+        return res.status(400).json({ error: "pastedList is required" });
+      }
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() || null : null;
+      const result = await runSuggestedPartnerCompare(merged, pastedList);
+      const comparison = await storage.createSuggestedPartnerComparison({
+        suggestedPartnerProjectId: id,
+        name,
+        pastedList,
+        result,
+      });
+      res.status(201).json(comparison);
+    } catch (error) {
+      console.error("Error running comparison:", error);
+      res.status(500).json({
+        error: "Failed to run comparison",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-projects/:id/comparisons", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const list = await storage.getSuggestedPartnerComparisons(id);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching comparisons:", error);
+      res.status(500).json({ error: "Failed to fetch comparisons" });
+    }
+  });
+
+  app.get("/api/suggested-partner-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      res.json(comparison);
+    } catch (error) {
+      console.error("Error fetching comparison:", error);
+      res.status(500).json({ error: "Failed to fetch comparison" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const name = req.body?.name !== undefined ? (typeof req.body.name === "string" ? req.body.name.trim() || null : null) : undefined;
+      if (name === undefined) return res.status(400).json({ error: "name is required" });
+      const updated = await storage.updateSuggestedPartnerComparison(comparisonId, { name });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating comparison:", error);
+      res.status(500).json({ error: "Failed to update comparison" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      await storage.deleteSuggestedPartnerComparison(comparisonId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting comparison:", error);
+      res.status(500).json({ error: "Failed to delete comparison" });
+    }
+  });
+
+  /** Run ranking: score merged list + comparison's pasted list (Gemini Fast + web search); save and return run. */
+  app.post("/api/suggested-partner-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, "default");
+      if (!project) return res.status(404).json({ error: "Suggested partner project not found" });
+      const comparisonId = typeof req.body?.comparisonId === "number" ? req.body.comparisonId : parseInt(String(req.body?.comparisonId ?? ""), 10);
+      if (isNaN(comparisonId)) return res.status(400).json({ error: "comparisonId is required" });
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison || comparison.suggestedPartnerProjectId !== id) return res.status(404).json({ error: "Comparison not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list." });
+      const result = comparison.result;
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) return res.status(400).json({ error: "Comparison has no pasted list rows." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: result.rows,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: comparisonId,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running ranking:", error);
+      res.status(500).json({
+        error: "Failed to run ranking",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const runs = await storage.getSuggestedPartnerRankingRuns(id);
+      res.json(runs);
+    } catch (error) {
+      console.error("Error fetching ranking runs:", error);
+      res.status(500).json({ error: "Failed to fetch ranking runs" });
+    }
+  });
+
+  app.get("/api/suggested-partner-projects/:projectId/rankings/:runId", async (req: Request, res: Response) => {
+    try {
+      const runId = parseInt(String(req.params.runId), 10);
+      const run = await storage.getSuggestedPartnerRankingRun(runId);
+      if (!run) return res.status(404).json({ error: "Ranking run not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (run.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Ranking run not found" });
+      res.json(run);
+    } catch (error) {
+      console.error("Error fetching ranking run:", error);
+      res.status(500).json({ error: "Failed to fetch ranking run" });
+    }
+  });
+
+  // --- Suggested Partners (Just Links): same flow, separate list and prompts ---
+  const JUST_LINKS_VARIANT = "just_links" as const;
+
+  app.get("/api/suggested-partner-just-links-projects", async (req: Request, res: Response) => {
+    try {
+      const list = await storage.getAllSuggestedPartnerProjects(JUST_LINKS_VARIANT);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching suggested partner just-links projects:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner just-links projects" });
+    }
+  });
+
+  app.post("/api/suggested-partner-just-links-projects", async (req: Request, res: Response) => {
+    try {
+      const body = {
+        name: (req.body?.name ?? "Untitled Suggested Partner").trim() || "Untitled Suggested Partner",
+        variant: JUST_LINKS_VARIANT,
+        disclosureSummary: req.body?.disclosureSummary ?? "",
+        commercialApplications: Array.isArray(req.body?.commercialApplications) ? req.body.commercialApplications : [],
+      };
+      const validationResult = insertSuggestedPartnerProjectSchema.safeParse(body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.createSuggestedPartnerProject(validationResult.data);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating suggested partner just-links project:", error);
+      res.status(500).json({ error: "Failed to create suggested partner just-links project" });
+    }
+  });
+
+  app.get("/api/suggested-partner-just-links-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error fetching suggested partner just-links project:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner just-links project" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-just-links-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      const validationResult = updateSuggestedPartnerSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.updateSuggestedPartnerProject(id, validationResult.data);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error updating suggested partner just-links project:", error);
+      res.status(500).json({ error: "Failed to update suggested partner just-links project" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-just-links-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      await storage.deleteSuggestedPartnerProject(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting suggested partner just-links project:", error);
+      res.status(500).json({ error: "Failed to delete suggested partner just-links project" });
+    }
+  });
+
+  app.post("/api/suggested-partner-just-links-projects/:id/run-partner-search", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      }
+      const disclosureSummary = project.disclosureSummary ?? "";
+      const commercialApplications = Array.isArray(project.commercialApplications) ? project.commercialApplications : [];
+
+      const runOnce = () =>
+        runSuggestedPartnerSearchOnce(disclosureSummary, commercialApplications, { justLinks: true });
+
+      const outputs = await Promise.all([runOnce(), runOnce(), runOnce(), runOnce(), runOnce()]);
+
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        partnerSearchRunOutputs: outputs,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error running suggested partner just-links search:", error);
+      res.status(500).json({
+        error: "Failed to run partner search",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-just-links-projects/:id/merge-partner-lists", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      }
+      const outputs = project.partnerSearchRunOutputs ?? [];
+      if (!Array.isArray(outputs) || outputs.length === 0) {
+        return res.status(400).json({ error: "No partner search outputs to merge. Run the partner search first." });
+      }
+      const merged = await mergePartnerLists(outputs, { justLinks: true });
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        mergedCompanies: merged.companies,
+        partnerSearchListCounts: merged.listCounts,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error merging partner lists (just-links):", error);
+      res.status(500).json({
+        error: "Failed to merge partner lists",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-just-links-projects/:id/compare", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      }
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) {
+        return res.status(400).json({ error: "No merged list. Run Continue on the results page first." });
+      }
+      const pastedList = typeof req.body?.pastedList === "string" ? req.body.pastedList.trim() : "";
+      if (!pastedList) {
+        return res.status(400).json({ error: "pastedList is required" });
+      }
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() || null : null;
+      const result = await runSuggestedPartnerCompare(merged, pastedList, { justLinks: true });
+      const comparison = await storage.createSuggestedPartnerComparison({
+        suggestedPartnerProjectId: id,
+        name,
+        pastedList,
+        result,
+      });
+      res.status(201).json(comparison);
+    } catch (error) {
+      console.error("Error running comparison (just-links):", error);
+      res.status(500).json({
+        error: "Failed to run comparison",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-just-links-projects/:id/comparisons", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      const list = await storage.getSuggestedPartnerComparisons(id);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching comparisons (just-links):", error);
+      res.status(500).json({ error: "Failed to fetch comparisons" });
+    }
+  });
+
+  app.get("/api/suggested-partner-just-links-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      res.json(comparison);
+    } catch (error) {
+      console.error("Error fetching comparison (just-links):", error);
+      res.status(500).json({ error: "Failed to fetch comparison" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-just-links-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      const name = req.body?.name !== undefined ? (typeof req.body.name === "string" ? req.body.name.trim() || null : null) : undefined;
+      if (name === undefined) return res.status(400).json({ error: "name is required" });
+      const updated = await storage.updateSuggestedPartnerComparison(comparisonId, { name });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating comparison (just-links):", error);
+      res.status(500).json({ error: "Failed to update comparison" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-just-links-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      await storage.deleteSuggestedPartnerComparison(comparisonId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting comparison (just-links):", error);
+      res.status(500).json({ error: "Failed to delete comparison" });
+    }
+  });
+
+  app.post("/api/suggested-partner-just-links-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      const comparisonId = typeof req.body?.comparisonId === "number" ? req.body.comparisonId : parseInt(String(req.body?.comparisonId ?? ""), 10);
+      if (isNaN(comparisonId)) return res.status(400).json({ error: "comparisonId is required" });
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison || comparison.suggestedPartnerProjectId !== id) return res.status(404).json({ error: "Comparison not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list." });
+      const result = comparison.result;
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) return res.status(400).json({ error: "Comparison has no pasted list rows." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: result.rows,
+        justLinks: true,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: comparisonId,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running ranking (just-links):", error);
+      res.status(500).json({
+        error: "Failed to run ranking",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-just-links-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, JUST_LINKS_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      const runs = await storage.getSuggestedPartnerRankingRuns(id);
+      res.json(runs);
+    } catch (error) {
+      console.error("Error fetching ranking runs (just-links):", error);
+      res.status(500).json({ error: "Failed to fetch ranking runs" });
+    }
+  });
+
+  app.get("/api/suggested-partner-just-links-projects/:projectId/rankings/:runId", async (req: Request, res: Response) => {
+    try {
+      const runId = parseInt(String(req.params.runId), 10);
+      const run = await storage.getSuggestedPartnerRankingRun(runId);
+      if (!run) return res.status(404).json({ error: "Ranking run not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (run.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Ranking run not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, JUST_LINKS_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner just-links project not found" });
+      res.json(run);
+    } catch (error) {
+      console.error("Error fetching ranking run (just-links):", error);
+      res.status(500).json({ error: "Failed to fetch ranking run" });
+    }
+  });
+
+  // --- Suggested Partners (Updated Prompt): same as Just Links for now, separate list (prompts will be modified later) ---
+  const UPDATED_PROMPT_VARIANT = "updated_prompt" as const;
+
+  app.get("/api/suggested-partner-updated-prompt-projects", async (req: Request, res: Response) => {
+    try {
+      const list = await storage.getAllSuggestedPartnerProjects(UPDATED_PROMPT_VARIANT);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching suggested partner updated-prompt projects:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner updated-prompt projects" });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects", async (req: Request, res: Response) => {
+    try {
+      const body = {
+        name: (req.body?.name ?? "Untitled Suggested Partner").trim() || "Untitled Suggested Partner",
+        variant: UPDATED_PROMPT_VARIANT,
+        disclosureSummary: req.body?.disclosureSummary ?? "",
+        commercialApplications: Array.isArray(req.body?.commercialApplications) ? req.body.commercialApplications : [],
+      };
+      const validationResult = insertSuggestedPartnerProjectSchema.safeParse(body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.createSuggestedPartnerProject(validationResult.data);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating suggested partner updated-prompt project:", error);
+      res.status(500).json({ error: "Failed to create suggested partner updated-prompt project" });
+    }
+  });
+
+  app.get("/api/suggested-partner-updated-prompt-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error fetching suggested partner updated-prompt project:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner updated-prompt project" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-updated-prompt-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const validationResult = updateSuggestedPartnerSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.updateSuggestedPartnerProject(id, validationResult.data);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error updating suggested partner updated-prompt project:", error);
+      res.status(500).json({ error: "Failed to update suggested partner updated-prompt project" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-updated-prompt-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      await storage.deleteSuggestedPartnerProject(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting suggested partner updated-prompt project:", error);
+      res.status(500).json({ error: "Failed to delete suggested partner updated-prompt project" });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects/:id/run-partner-search", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      }
+      const disclosureSummary = project.disclosureSummary ?? "";
+      const commercialApplications = Array.isArray(project.commercialApplications) ? project.commercialApplications : [];
+
+      const runOnce = () =>
+        runSuggestedPartnerSearchOnceGeminiUpdatedPrompt(disclosureSummary, commercialApplications);
+
+      const outputs = await Promise.all([runOnce(), runOnce(), runOnce(), runOnce(), runOnce()]);
+
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        partnerSearchRunOutputs: outputs,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error running suggested partner updated-prompt search:", error);
+      res.status(500).json({
+        error: "Failed to run partner search",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects/:id/merge-partner-lists", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      }
+      const outputs = project.partnerSearchRunOutputs ?? [];
+      if (!Array.isArray(outputs) || outputs.length === 0) {
+        return res.status(400).json({ error: "No partner search outputs to merge. Run the partner search first." });
+      }
+      const merged = await mergePartnerLists(outputs, { justLinks: true });
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        mergedCompanies: merged.companies,
+        partnerSearchListCounts: merged.listCounts,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error merging partner lists (updated-prompt):", error);
+      res.status(500).json({
+        error: "Failed to merge partner lists",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects/:id/compare", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      }
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) {
+        return res.status(400).json({ error: "No merged list. Run Continue on the results page first." });
+      }
+      const pastedList = typeof req.body?.pastedList === "string" ? req.body.pastedList.trim() : "";
+      if (!pastedList) {
+        return res.status(400).json({ error: "pastedList is required" });
+      }
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() || null : null;
+      const result = await runSuggestedPartnerCompare(merged, pastedList, { justLinks: true });
+      const comparison = await storage.createSuggestedPartnerComparison({
+        suggestedPartnerProjectId: id,
+        name,
+        pastedList,
+        result,
+      });
+      res.status(201).json(comparison);
+    } catch (error) {
+      console.error("Error running comparison (updated-prompt):", error);
+      res.status(500).json({
+        error: "Failed to run comparison",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-updated-prompt-projects/:id/comparisons", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const list = await storage.getSuggestedPartnerComparisons(id);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching comparisons (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to fetch comparisons" });
+    }
+  });
+
+  app.get("/api/suggested-partner-updated-prompt-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      res.json(comparison);
+    } catch (error) {
+      console.error("Error fetching comparison (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to fetch comparison" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-updated-prompt-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const name = req.body?.name !== undefined ? (typeof req.body.name === "string" ? req.body.name.trim() || null : null) : undefined;
+      if (name === undefined) return res.status(400).json({ error: "name is required" });
+      const updated = await storage.updateSuggestedPartnerComparison(comparisonId, { name });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating comparison (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to update comparison" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-updated-prompt-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      await storage.deleteSuggestedPartnerComparison(comparisonId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting comparison (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to delete comparison" });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const comparisonId = typeof req.body?.comparisonId === "number" ? req.body.comparisonId : parseInt(String(req.body?.comparisonId ?? ""), 10);
+      if (isNaN(comparisonId)) return res.status(400).json({ error: "comparisonId is required" });
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison || comparison.suggestedPartnerProjectId !== id) return res.status(404).json({ error: "Comparison not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list." });
+      const result = comparison.result;
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) return res.status(400).json({ error: "Comparison has no pasted list rows." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: result.rows,
+        updatedPrompt: true,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: comparisonId,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running ranking (updated-prompt):", error);
+      res.status(500).json({
+        error: "Failed to run ranking",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-updated-prompt-projects/:id/rankings-merged-only", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list. Run merge on the results page first." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: [],
+        updatedPrompt: true,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: null,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running merged-only ranking (updated-prompt):", error);
+      res.status(500).json({
+        error: "Failed to run metric scoring on merged list",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-updated-prompt-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, UPDATED_PROMPT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      const runs = await storage.getSuggestedPartnerRankingRuns(id);
+      res.json(runs);
+    } catch (error) {
+      console.error("Error fetching ranking runs (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to fetch ranking runs" });
+    }
+  });
+
+  app.get("/api/suggested-partner-updated-prompt-projects/:projectId/rankings/:runId", async (req: Request, res: Response) => {
+    try {
+      const runId = parseInt(String(req.params.runId), 10);
+      const run = await storage.getSuggestedPartnerRankingRun(runId);
+      if (!run) return res.status(404).json({ error: "Ranking run not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (run.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Ranking run not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, UPDATED_PROMPT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner updated-prompt project not found" });
+      res.json(run);
+    } catch (error) {
+      console.error("Error fetching ranking run (updated-prompt):", error);
+      res.status(500).json({ error: "Failed to fetch ranking run" });
+    }
+  });
+
+  // --- Suggested Partners (Commercial Application Split): identical to Updated Prompt for now; prompts will be changed ---
+  const COMMERCIAL_SPLIT_VARIANT = "commercial_split" as const;
+
+  app.get("/api/suggested-partner-commercial-split-projects", async (req: Request, res: Response) => {
+    try {
+      const list = await storage.getAllSuggestedPartnerProjects(COMMERCIAL_SPLIT_VARIANT);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching suggested partner commercial-split projects:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner commercial-split projects" });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects", async (req: Request, res: Response) => {
+    try {
+      const body = {
+        name: (req.body?.name ?? "Untitled Suggested Partner").trim() || "Untitled Suggested Partner",
+        variant: COMMERCIAL_SPLIT_VARIANT,
+        disclosureSummary: req.body?.disclosureSummary ?? "",
+        commercialApplications: Array.isArray(req.body?.commercialApplications) ? req.body.commercialApplications : [],
+      };
+      const validationResult = insertSuggestedPartnerProjectSchema.safeParse(body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.createSuggestedPartnerProject(validationResult.data);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating suggested partner commercial-split project:", error);
+      res.status(500).json({ error: "Failed to create suggested partner commercial-split project" });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error fetching suggested partner commercial-split project:", error);
+      res.status(500).json({ error: "Failed to fetch suggested partner commercial-split project" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-commercial-split-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const validationResult = updateSuggestedPartnerSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ error: "Validation failed", details: validationResult.error.issues });
+      }
+      const project = await storage.updateSuggestedPartnerProject(id, validationResult.data);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      res.json(project);
+    } catch (error) {
+      console.error("Error updating suggested partner commercial-split project:", error);
+      res.status(500).json({ error: "Failed to update suggested partner commercial-split project" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-commercial-split-projects/:id", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      await storage.deleteSuggestedPartnerProject(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting suggested partner commercial-split project:", error);
+      res.status(500).json({ error: "Failed to delete suggested partner commercial-split project" });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:id/run-partner-search", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      }
+      const disclosureSummary = project.disclosureSummary ?? "";
+      const commercialApplications = Array.isArray(project.commercialApplications) ? project.commercialApplications : [];
+
+      // Run 5 times per commercial application, all in parallel (5×M total).
+      const runForApp = (app: { title: string; description?: string }) =>
+        Promise.all([
+          runSuggestedPartnerSearchOnceGeminiCommercialSplit(disclosureSummary, app),
+          runSuggestedPartnerSearchOnceGeminiCommercialSplit(disclosureSummary, app),
+          runSuggestedPartnerSearchOnceGeminiCommercialSplit(disclosureSummary, app),
+          runSuggestedPartnerSearchOnceGeminiCommercialSplit(disclosureSummary, app),
+          runSuggestedPartnerSearchOnceGeminiCommercialSplit(disclosureSummary, app),
+        ]);
+      const outputsByApp = await Promise.all(commercialApplications.map(runForApp));
+      const outputs = outputsByApp.flat();
+
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        partnerSearchRunOutputs: outputs,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error running suggested partner commercial-split search:", error);
+      res.status(500).json({
+        error: "Failed to run partner search",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:id/merge-partner-lists", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) {
+        return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      }
+      const outputs = project.partnerSearchRunOutputs ?? [];
+      if (!Array.isArray(outputs) || outputs.length === 0) {
+        return res.status(400).json({ error: "No partner search outputs to merge. Run the partner search first." });
+      }
+      const merged = await mergePartnerLists(outputs, { justLinks: true });
+      const applications = Array.isArray(project.commercialApplications) ? project.commercialApplications : [];
+      const runsPerApp = 5;
+      const companiesWithArchetypes = merged.companies.map((company, i) => {
+        const listIndices = merged.listIndicesByCompany?.[i];
+        if (!listIndices?.length || applications.length === 0) return { ...company };
+        const archetypeTitles = new Set<string>();
+        for (const oneBasedIdx of listIndices) {
+          const appIndex = Math.floor((oneBasedIdx - 1) / runsPerApp);
+          if (appIndex >= 0 && appIndex < applications.length) {
+            const title = applications[appIndex]?.title ?? "";
+            if (title) archetypeTitles.add(title);
+          }
+        }
+        return { ...company, commercial_archetypes: Array.from(archetypeTitles) };
+      });
+      const updated = await storage.updateSuggestedPartnerProject(id, {
+        mergedCompanies: companiesWithArchetypes,
+        partnerSearchListCounts: merged.listCounts,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Error merging partner lists (commercial-split):", error);
+      res.status(500).json({
+        error: "Failed to merge partner lists",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:id/compare", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) {
+        return res.status(400).json({ error: "No merged list. Run Continue on the results page first." });
+      }
+      const pastedList = typeof req.body?.pastedList === "string" ? req.body.pastedList.trim() : "";
+      if (!pastedList) {
+        return res.status(400).json({ error: "pastedList is required" });
+      }
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() || null : null;
+      const result = await runSuggestedPartnerCompare(merged, pastedList, { justLinks: true });
+      const comparison = await storage.createSuggestedPartnerComparison({
+        suggestedPartnerProjectId: id,
+        name,
+        pastedList,
+        result,
+      });
+      res.status(201).json(comparison);
+    } catch (error) {
+      console.error("Error running comparison (commercial-split):", error);
+      res.status(500).json({
+        error: "Failed to run comparison",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:id/comparisons", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const list = await storage.getSuggestedPartnerComparisons(id);
+      res.json(list);
+    } catch (error) {
+      console.error("Error fetching comparisons (commercial-split):", error);
+      res.status(500).json({ error: "Failed to fetch comparisons" });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      res.json(comparison);
+    } catch (error) {
+      console.error("Error fetching comparison (commercial-split):", error);
+      res.status(500).json({ error: "Failed to fetch comparison" });
+    }
+  });
+
+  app.patch("/api/suggested-partner-commercial-split-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const name = req.body?.name !== undefined ? (typeof req.body.name === "string" ? req.body.name.trim() || null : null) : undefined;
+      if (name === undefined) return res.status(400).json({ error: "name is required" });
+      const updated = await storage.updateSuggestedPartnerComparison(comparisonId, { name });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating comparison (commercial-split):", error);
+      res.status(500).json({ error: "Failed to update comparison" });
+    }
+  });
+
+  app.delete("/api/suggested-partner-commercial-split-projects/:projectId/comparisons/:comparisonId", async (req: Request, res: Response) => {
+    try {
+      const comparisonId = parseInt(String(req.params.comparisonId), 10);
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison) return res.status(404).json({ error: "Comparison not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (comparison.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Comparison not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      await storage.deleteSuggestedPartnerComparison(comparisonId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting comparison (commercial-split):", error);
+      res.status(500).json({ error: "Failed to delete comparison" });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const comparisonId = typeof req.body?.comparisonId === "number" ? req.body.comparisonId : parseInt(String(req.body?.comparisonId ?? ""), 10);
+      if (isNaN(comparisonId)) return res.status(400).json({ error: "comparisonId is required" });
+      const comparison = await storage.getSuggestedPartnerComparison(comparisonId);
+      if (!comparison || comparison.suggestedPartnerProjectId !== id) return res.status(404).json({ error: "Comparison not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list." });
+      const result = comparison.result;
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) return res.status(400).json({ error: "Comparison has no pasted list rows." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: result.rows,
+        updatedPrompt: true,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: comparisonId,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running ranking (commercial-split):", error);
+      res.status(500).json({
+        error: "Failed to run ranking",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:id/rankings-merged-only", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const project = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const merged = project.mergedCompanies ?? [];
+      if (!Array.isArray(merged) || merged.length === 0) return res.status(400).json({ error: "No merged list. Run merge on the results page first." });
+      const { mergedRanked, pastedRanked } = await runSuggestedPartnerRanking({
+        project,
+        mergedCompanies: merged,
+        comparisonRows: [],
+        updatedPrompt: true,
+      });
+      const run = await storage.createSuggestedPartnerRankingRun({
+        suggestedPartnerProjectId: id,
+        suggestedPartnerComparisonId: null,
+        mergedRanked,
+        pastedRanked,
+      });
+      res.status(201).json(run);
+    } catch (error) {
+      console.error("Error running merged-only ranking (commercial-split):", error);
+      res.status(500).json({
+        error: "Failed to run metric scoring on merged list",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:id/rankings", async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(String(req.params.id), 10);
+      const existing = await storage.getSuggestedPartnerProject(id, COMMERCIAL_SPLIT_VARIANT);
+      if (!existing) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const runs = await storage.getSuggestedPartnerRankingRuns(id);
+      res.json(runs);
+    } catch (error) {
+      console.error("Error fetching ranking runs (commercial-split):", error);
+      res.status(500).json({ error: "Failed to fetch ranking runs" });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:projectId/rankings/:runId", async (req: Request, res: Response) => {
+    try {
+      const runId = parseInt(String(req.params.runId), 10);
+      const run = await storage.getSuggestedPartnerRankingRun(runId);
+      if (!run) return res.status(404).json({ error: "Ranking run not found" });
+      const projectId = parseInt(String(req.params.projectId), 10);
+      if (run.suggestedPartnerProjectId !== projectId) return res.status(404).json({ error: "Ranking run not found" });
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      res.json(run);
+    } catch (error) {
+      console.error("Error fetching ranking run (commercial-split):", error);
+      res.status(500).json({ error: "Failed to fetch ranking run" });
+    }
+  });
+
+  app.post("/api/suggested-partner-commercial-split-projects/:projectId/rankings/:runId/enrichment", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(String(req.params.projectId), 10);
+      const runId = parseInt(String(req.params.runId), 10);
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const rankingRun = await storage.getSuggestedPartnerRankingRun(runId);
+      if (!rankingRun || rankingRun.suggestedPartnerProjectId !== projectId) {
+        return res.status(404).json({ error: "Ranking run not found" });
+      }
+      const rows = rankingRun.mergedRanked ?? [];
+      if (!rows.length) {
+        return res.status(400).json({ error: "Ranking run has no merged list to enrich" });
+      }
+      const enrichedRows = await runCompanyEnrichment(rows);
+      const enrichmentRun = await storage.createSuggestedPartnerEnrichmentRun({
+        suggestedPartnerProjectId: projectId,
+        suggestedPartnerRankingRunId: runId,
+        enrichedRows,
+      });
+      res.status(201).json(enrichmentRun);
+    } catch (error) {
+      console.error("Error running company enrichment (commercial-split):", error);
+      res.status(500).json({
+        error: "Failed to run enrichment",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  app.get("/api/suggested-partner-commercial-split-projects/:projectId/rankings/:runId/enrichment", async (req: Request, res: Response) => {
+    try {
+      const projectId = parseInt(String(req.params.projectId), 10);
+      const runId = parseInt(String(req.params.runId), 10);
+      const project = await storage.getSuggestedPartnerProject(projectId, COMMERCIAL_SPLIT_VARIANT);
+      if (!project) return res.status(404).json({ error: "Suggested partner commercial-split project not found" });
+      const enrichmentRun = await storage.getSuggestedPartnerEnrichmentRunByProjectAndRankingRun(projectId, runId);
+      if (!enrichmentRun) return res.status(404).json({ error: "No enrichment run found for this ranking run" });
+      res.json(enrichmentRun);
+    } catch (error) {
+      console.error("Error fetching enrichment run (commercial-split):", error);
+      res.status(500).json({ error: "Failed to fetch enrichment run" });
+    }
+  });
+
   // --- Portfolio chat (Chat with Portfolio step, project-scoped) ---
   // Uses same OpenAI client as rest of app (AI_INTEGRATIONS_OPENAI_* or OPENAI_API_KEY from .env)
 
@@ -306,6 +1613,7 @@ export async function registerRoutes(
         ...conversationMessages,
         { role: "user", content: PORTFOLIO_CHAT_PRE_RESPONSE_REMINDER },
       ];
+      console.log("[AI Portfolio Chat] --- MESSAGES (system + context + conversation + pre-response) ---\n", JSON.stringify(messages.map((m) => ({ role: m.role, contentLength: m.content?.length ?? 0, contentPreview: (m.content ?? "").slice(0, 200) + (m.content && m.content.length > 200 ? "..." : "") })), null, 2));
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
@@ -324,6 +1632,7 @@ export async function registerRoutes(
           res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
         }
       }
+      console.log("[AI Portfolio Chat] --- FULL RESPONSE ---\n", fullResponse);
       await chatStorage.createMessage(conversationId, "assistant", fullResponse);
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
@@ -1034,6 +2343,7 @@ export async function registerRoutes(
       });
 
       const refinedClaim = await runBluePencil(result.claim, analysis.problem ?? "");
+      console.log("[AI Claim Drafting - Final] --- REFINED CLAIM SAVED ---\n", refinedClaim);
 
       const existingClaim = await storage.getClaimByProject(projectId);
       if (existingClaim) {

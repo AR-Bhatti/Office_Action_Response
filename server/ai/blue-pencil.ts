@@ -55,6 +55,8 @@ ${problemStatement}
 
 Claims draft to revise:
 ${draftClaimText}`;
+  console.log("[AI Blue Pencil] --- PROMPT ---\n", prompt);
   const raw = await callGeminiBluePencil(prompt, 0.3);
+  console.log("[AI Blue Pencil] --- RAW RESPONSE ---\n", raw);
   return raw.trim();
 }

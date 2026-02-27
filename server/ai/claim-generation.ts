@@ -67,6 +67,9 @@ ${conceptsText}
 
 Claim Breadth: ${breadth}`;
 
+  console.log("[AI Claim Generation] --- SYSTEM PROMPT ---\n", systemPrompt);
+  console.log("[AI Claim Generation] --- USER MESSAGE ---\n", userContent);
+
   const response = await client.chat.completions.create({
     model,
     max_completion_tokens: 4096,
@@ -82,5 +85,8 @@ Claim Breadth: ${breadth}`;
     throw new Error("No response from AI");
   }
 
-  return JSON.parse(content) as ClaimGenerationResult;
+  console.log("[AI Claim Generation] --- RAW RESPONSE ---\n", content);
+  const result = JSON.parse(content) as ClaimGenerationResult;
+  console.log("[AI Claim Generation] --- PARSED RESULT ---\n", JSON.stringify(result, null, 2));
+  return result;
 }

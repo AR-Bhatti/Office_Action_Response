@@ -149,6 +149,10 @@ export async function runSynthesisPhase(input: SynthesisPhaseInput): Promise<Syn
 Input for this prompt:
 
 ${userContent}`;
+  console.log("[AI Synthesis Phase] --- FULL PROMPT ---\n", fullPrompt);
   const raw = await callGeminiSynthesis(fullPrompt, 1);
-  return parseSynthesisResponse(raw);
+  console.log("[AI Synthesis Phase] --- RAW RESPONSE ---\n", raw);
+  const result = parseSynthesisResponse(raw);
+  console.log("[AI Synthesis Phase] --- PARSED RESULT ---\n", JSON.stringify(result, null, 2));
+  return result;
 }

@@ -7,7 +7,7 @@
  * - claim-generation: independent claim drafting with breadth
  */
 
-export { openai, gemini, openaiDirect, getAIClient, extractJsonObject } from "./utils";
+export { openai, gemini, openaiDirect, getAIClient, extractJsonObject, extractJsonArray } from "./utils";
 
 export {
   generateProblemBackground,
@@ -35,3 +35,10 @@ export { runSynthesisPhase } from "./synthesis-phase";
 export type { SynthesisPhaseInput, SynthesisPhaseResult } from "./synthesis-phase";
 
 export { runBluePencil } from "./blue-pencil";
+
+export { runSuggestedPartnerSearchOnce, runSuggestedPartnerSearchOnceGeminiUpdatedPrompt, runSuggestedPartnerSearchOnceGeminiCommercialSplit } from "./suggested-partner-search";
+export { mergePartnerLists } from "./suggested-partner-merge";
+export { runSuggestedPartnerCompare } from "./suggested-partner-compare";
+export { runSuggestedPartnerRanking } from "./suggested-partner-ranking";
+export type { RunRankingInput, RunRankingOutput } from "./suggested-partner-ranking";
+export { runCompanyEnrichment } from "./company-enrichment";
