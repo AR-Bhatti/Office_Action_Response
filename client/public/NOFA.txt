@@ -1,0 +1,211 @@
+**Page 1:**
+UNITED STATES PATENT AND TRADEMARK OFFICE
+UNITED STATES DEPARTMENT OF COMMERCE
+United States Patent and Trademark Office
+Address: COMMISSIONER FOR PATENTS
+P.O. Box 1450
+Alexandria, Virginia 22313-1450
+www.uspto.gov
+APPLICATION NO. FILING DATE FIRST NAMED INVENTOR ATTORNEY DOCKET NO. CONFIRMATION NO. 
+17/703,271 03/24/2022 AbdurRahman Bin Shahzad Bhatti GRI2-PT002.1 8941
+VOLPE KOENIG
+30 SOUTH 17TH STREET, 18TH FLOOR
+PHILADELPHIA, PA 19103
+EXAMINER 
+COBB, MICHAEL J
+ART UNIT 
+2613
+PAPER NUMBER
+NOTIFICATION DATE DELIVERY MODE 
+03/30/2023 ELECTRONIC
+Please find below and/or attached an Office communication concerning this application or proceeding.
+The time period for reply, if any, is set in the attached communication.
+Notice of the Office communication was sent electronically on above-indicated "Notification Date" to the following e-mail address(es):
+eoffice@vklaw.com
+PTOL-90A (Rev. 04/07)
+---
+**Page 2:**
+Office Action Summary
+Application No. 17/703,271
+Examiner MICHAEL J. COBB
+Art Unit 2613
+Applicants(s) Bhatti et al.
+AIA (FITF) Status Yes
+Period for Reply
+The MAILING DATE of this communication appears on the cover sheet with the correspondence address
+A SHORTENED STATUTORY PERIOD FOR REPLY IS SET TO EXPIRE 3 MONTHS FROM THE MAILING DATE OF THIS COMMUNICATION.
+- Extensions of time may be available under the provisions of 37 CFR 1.136(a). In no event, however, may a reply be timely filed after SIX (6) MONTHS from the mailing date of this communication.
+- If NO period for reply is specified above, the maximum statutory period will apply and will expire SIX (6) MONTHS from the mailing date of this communication.
+- Failure to reply within the set or extended period for reply will, by statute, cause the application to become ABANDONED (35 U.S.C. § 133).
+- Any reply received by the Office later than three months after the mailing date of this communication, even if timely filed, may reduce any earned patent term adjustment. See 37 CFR 1.704(b).
+Status 
+1) Responsive to communication(s) filed on 24 March 2022.
+2a) A declaration(s)/affidavit(s) under 37 CFR 1.130(b) was/were filed on ____.
+This action is FINAL. 2b) x This action is non-final.
+3) An election was made by the applicant in response to a restriction requirement set forth during the interview on ___; the restriction requirement and election have been incorporated into this action.
+4) Since this application is in condition for allowance except for formal matters, prosecution as to the merits is closed in accordance with the practice under Ex parte Quayle, 1935 C.D. 11, 453 O.G. 213.
+Disposition of Claims* 
+5) x Claim(s) 1-20 is/are pending in the application.
+5a) Of the above claim(s) ___ is/are withdrawn from consideration.
+6) Claim(s) ___ is/are allowed.
+7) x Claim(s) 1-20 is/are rejected.
+8) Claim(s) ___ is/are objected to.
+9) Claim(s) ___ are subject to restriction and/or election requirement
+* If any claims have been determined allowable, you may be eligible to benefit from the Patent Prosecution Highway program at a participating intellectual property office for the corresponding application. For more information, please see http://www.uspto.gov/patents/init_events/pph/index.jsp or send an inquiry to PPHfeedback@uspto.gov.
+Application Papers
+10) The specification is objected to by the Examiner.
+11) The drawing(s) filed on ___ is/are: a) accepted or b) objected to by the Examiner.
+Applicant may not request that any objection to the drawing(s) be held in abeyance. See 37 CFR 1.85(a).
+Replacement drawing sheet(s) including the correction is required if the drawing(s) is objected to. See 37 CFR 1.121(d).
+Priority under 35 U.S.C. § 119 
+12) Acknowledgment is made of a claim for foreign priority under 35 U.S.C. § 119(a)-(d) or (f).
+Certified copies:
+a) All b) Some** c) None of the:
+1. Certified copies of the priority documents have been received.
+2. Certified copies of the priority documents have been received in Application No. _____.
+3. Copies of the certified copies of the priority documents have been received in this National Stage application from the International Bureau (PCT Rule 17.2(a)).
+** See the attached detailed Office action for a list of the certified copies not received.
+Attachment(s) 
+1) x Notice of References Cited (PTO-892) 
+2) Information Disclosure Statement(s) (PTO/SB/08a and/or PTO/SB/08b) 
+Paper No(s)/Mail Date _________________
+3) Interview Summary (PTO-413)
+Paper No(s)/Mail Date ________
+4) Other: __________
+U.S. Patent and Trademark Office 
+PTOL-326 (Rev. 11-13) Office Action Summary Part of Paper No./Mail Date 20230323
+---
+**Page 3:**
+Application/Control Number: 17/703,271 Page 2 
+Art Unit: 2613
+DETAILED ACTION
+Notice of Pre-AIA or AIA Status
+1. The present application, filed on or after March 16, 2013, is being examined under the first inventor to file provisions of the AIA.
+Status of the Claims 
+2. Claims 1-20 are currently pending in the present application, with claim 1 being independent.
+Claim Objections 
+3. Claim(s) 11 is/are objected to because of the following informalities:
+• Claim 11 appears as though it should recite "wherein data about the a path traveled by the wearable augmented reality apparatus during an activity is compressed via a compression system."
+Appropriate correction is required.
+Claim Rejections - 35 USC § 112
+4. The following is a quotation of 35 U.S.C. 112(b):
+(b) CONCLUSION.-The specification shall conclude with one or more claims particularly pointing out and distinctly claiming the subject matter which the inventor or a joint inventor regards as the invention.
+The following is a quotation of 35 U.S.C. 112 (pre-AIA), second paragraph:
+The specification shall conclude with one or more claims particularly pointing out and distinctly claiming the subject matter which the applicant regards as his invention.
+5. Claim(s) 4-6, and 10-19 is/are rejected under 35 U.S.C. 112(b) or 35 U.S.C. 112 (pre-AIA), second paragraph, as being indefinite for failing to particularly point out and distinctly claim the subject matter which the inventor or a joint inventor (or for applications subject to pre-AIA 35 U.S.C. 112, the applicant), regards as the invention.
+• Claim 4 recites "wherein the processor is configured to estimate the speed at which the wearable augmented reality apparatus based at least partially on the variance of IMU data." It is not immediately clear given the plain and ordinary meaning of the words
+---
+**Page 4:**
+Application/Control Number: 17/703,271 Page 3 
+Art Unit: 2613
+themselves or when interpreted in light of the corresponding disclosure a) to which speed the speed is referencing? And b) how the speed is estimated based on the variance of the IMU data. It seems like something might be missing from the claim - a speed at which the apparatus...is traveling/moving/rotating? And how is this partially related to the variance of the IMU data? Paragraph 107 appears to indicate that it is related to the speed of the user wearing the apparatus and that the speed is estimated based on the IMU data and the IMU variance. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+Claims dependent thereon do not cure the noted deficiency and are accordingly c rejected using substantially similar rationale as to that of claim 4.
+• Claim 5 recites "wherein a polynomial combination of measures of variance of IMU data is used to estimate the speed at which the wearable augmented reality apparatus." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by a polynomial combination of measures of variance and how that is used to estimate the speed at which the apparatus...does something. It would appear from paragraph 108 that a polynomial function is applied to the IMU variance across different time periods or different axes, etc. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+• Claim 6 recites "wherein the processor is operationally coupled to multiple GNSS units." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the processor being operationally coupled to multiple GNSS units. Are they connected based on multiple wearable AR subsets being connected, such as described in paragraph 157 and shown in fig. 8? Are they operationally coupled in the sense that there is a network of satellites? Are there multiple gnss units within the same device? If multiple
+---
+**Page 5:**
+Application/Control Number: 17/703,271 Page 4 
+Art Unit: 2613
+devices were connected together, would that make the processor of the wearable device operationally coupled to the gnss units of another one of the devices? As currently claimed, the disclosure does not appear to add clarity as to how the processor is operationally coupled to multiple gnss units. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+• Claim 10 recites "wherein errors in estimates for speed and position of the wearable augmented reality apparatus are incrementally accounted for in between GNSS updates." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure how claim 10 fits with claim 1. Claim 1 recites that the GNSS unit estimates the position of the apparatus. Claim 10 has errors in estimates in speed and position of the apparatus are incrementally accounted for in between GNSS updates. Furthermore, what is meant by incrementally accounted for (in) between GNSS updates? The examiner respectfully requests the applicant clarify the scope of the aforementioned claim language.
+• Claim 11 recites "wherein data about the path traveled by the wearable augmented reality apparatus during an activity is compressed via a compression system." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what data is being compressed? The claim, as currently constructed calls for data about the path (the path has not been previously defined) traveled by the apparatus during an activity is compressed by a compression system. Does the compression take place during the activity? What data is compressed? The position data? Time? Etc. The examiner respectfully requests the applicant clarify the scope of the aforementioned claim language.
+• Claim 12 recites "wherein visual data from the camera is used to prevent cumulative position error when GNSS readings are received." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the
+---
+**Page 6:**
+Application/Control Number: 17/703,271 Page 5 
+Art Unit: 2613
+corresponding disclosure how the visual data from the camera is used to prevent cumulative position error when GNSS readings are received. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+• Claim 13 recites "wherein the perceived behavior and position of the avatar is modified based at least partially on the heart rate of the user of the wearable augmented reality apparatus." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the perceived behavior of the avatar and how the perceived behavior and position of the avatar are modified based on the heart rate of the user. Who is doing the perceiving? Support for using the heart rate can be found in at least paragraphs 11, 147 and 148. However, it remains unclear in light of the disclosure how both the perceived behavior and position of the avatar is updated based on the heart rate. Note the perceived behavior and position of the avatar has not been previously defined. The examiner respectfully requests the applicant clarify he scope of the claimed limitation.
+• Claim 14 recites "wherein the perceived behavior and position of the avatar is modified based at least partially on data received by wearable augmented reality apparatus from an internet-connected source." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the perceived behavior and position of the avatar. How is the perceived behavior and position different than the behavior and position of the avatar. Note the perceived behavior and position of the avatar has not been previously defined. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+• Claim 15 recites "wherein the perceived speed of the avatar is modified based at least partially on an estimated level of power output or exertion from the use of wearable augmented reality apparatus." It is not immediately clear given the plain and ordinary
+---
+**Page 7:**
+Application/Control Number: 17/703,271 Page 6 
+Art Unit: 2613
+meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the perceived speed of the avatar, how that differs from a speed of the avatar, is the avatar moving, and what is meant about the level of power output and exertion from the use of the wearable apparatus? Note the perceived speed of the avatar has not been previously defined. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+• Claim 16 recites "wherein the perceived speed of the avatar is modified based at least partially on the speed of a separate wearable augmented reality apparatus." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the perceived speed of the avatar, how that differs from a speed of the avatar, is the avatar moving, and how that relates the speed of a separate apparatus - how is the speed measured? Processing speed, movement speed, etc. Note the perceived speed of the avatar and the speed has not been previously defined. The examiner respectfully requests the applicant clarify the scope of the claimed limitation.
+Claims dependent thereon do not cure the noted deficiency and are accordingly c rejected using substantially similar rationale as to that of claim 4.
+• Claim 18 recites "wherein some data transfers between multiple separate wearable augmented reality apparatuses do not happen through the internet." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by "some data transfers" and how that relates to do not happen through the internet? Is applicant attempting to claim that data transfers happen through, for instance, Bluetooth? Is the claim attempting to claim dual data transfers - some stuff from the internet and some through, for instance Bluetooth? Would a local wireless or mesh network that connects to the internet, be
+---
+**Page 8:**
+Application/Control Number: 17/703,271 Page 7 
+Art Unit: 2613
+considered transferring data through the internet? The examiner respectfully requests the applicant clarify he scope of the claimed limitation.
+• Claim 19 recites "wherein the perceived behavior and speed of the avatar is modified based at least partially on previous workout data from a user of the wearable augmented reality apparatus." It is not immediately clear given the plain and ordinary meaning of the words themselves or when interpreted in light of the corresponding disclosure what is meant by the perceived behavior of the avatar and how the perceived behavior and speed of the avatar are modified based on previous workout data from the user. Who is doing the perceiving? Note the perceived behavior and speed of the avatar has not been previously defined. The examiner respectfully requests the applicant clarify he scope of the claimed limitation.
+Claim Rejections - 35 USC § 103
+6. In the event the determination of the status of the application as subject to AIA 35 U.S.C. 102 and 103 (or as subject to pre-AIA 35 U.S.C. 102 and 103) is incorrect, any correction of the statutory basis for the rejection will not be considered a new ground of rejection if the prior art relied upon, and the rationale supporting the rejection, would be the same under either status.
+7. The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action:
+A patent for a claimed invention may not be obtained, notwithstanding that the claimed invention is not identically disclosed as set forth in section 102, if the differences between the claimed invention and the prior art are such that the claimed invention as a whole would have been obvious before the effective filing date of the claimed invention to a person having ordinary skill in the art to which the claimed invention pertains. Patentability shall not be negated by the manner in which the invention was made.
+8. Claim(s) 1-3, 7, and 20 is/are rejected under 35 U.S.C. 103 as being unpatentable over Gorur Sheshagiri et al. (US PG Publication 2019/0026936, hereinafter, “GS”) in view of Nirula et al. (US PG Publication 2019/0353800, hereinafter “Nirula”).
+---
+**Page 9:**
+Application/Control Number: 17/703,271 Page 8 
+Art Unit: 2613
+Regarding claim 1, GS teaches a wearable augmented reality apparatus comprising (see for instance, paragraph 18):
+a processor operationally coupled to an inertial measurement unit (IMU) and a global navigation satellite system (GNSS) unit (see for instance, paragraphs 20 and 36); and
+a display system operationally coupled to the processor configured to display at least one virtual avatar (see for instance, paragraphs 55, 63, 85 and 110).
+GS does not teach the processor being configured to account for dilution of precision (DOP) of the GNSS unit in estimating a position for the wearable augmented reality apparatus.
+In the same art of positioning via GNSS, Nrula teaches that GNSS are often used to determine speed, position, or other parameters related to the location and/or motion of a user equipment... Range measurements may refer to distance measurements between two entities, such as a user equipment and a space vehicle, such as a satellite, see paragraph 3. One or more GNSS environmental parameters may be obtained, determined, and/or measured by the user equipment based on received GNSS signals, see paragraph 69. GNSS environmental parameters may include the number of visible satellites, dilution of precision (DOP), and other environmental conditions that may be obtained, determined, and/or measured, see paragraph 69. The term “dilution of precision” relates to the effect of navigation satellite geometry on positional measurement precision, see paragraph 69. The user equipment contains a processor, memory, etc, see paragraph 24.
+It would have been obvious to one of ordinary skill in the art having the teachings of GS and Nrula in front of them before the effective filing date of the claimed invention to incorporate GNSS measurements as taught by Nrula into GS’s augmented reality system, as taking into account different GNSS environmental parameters, such as described by Nrula was well known at the time of the effective filing date invention and would have yielded predictable results in combination with GS.
+---
+**Page 10:**
+Application/Control Number: 17/703,271 Page 9 
+Art Unit: 2613
+The modification of GS with Nrula would have allowed the processor to account for dilution of precision (DOP) of the GNSS unit in estimating a position for the wearable augmented reality apparatus.
+The motivation for combining GS with Nrula would have been to improve the user experience, enhance functionality and to use known GNSS techniques to account for positional precision, see Nrula, paragraphs 3 and 69.
+Regarding claim 2, GS in view of Nrula teach the wearable augmented reality apparatus of claim 1, wherein the GNSS unit is physically included as part of the wearable augmented reality apparatus (see for instance, GS paragraphs 56-58). The motivation to combine GS and Nrula is the same as that which set forth with respect to claim 1.
+Regarding claim 3, GS in view of Nrula teach the wearable augmented reality apparatus of claim 1 and further teach wherein the GNSS unit is an external unit not physically embedded in the wearable augmented reality apparatus (see for instance, GS, paragraphs 33-36). The motivation to combine GS and Nrula is the same as that which set forth with respect to claim 1.
+Regarding claim 7, GS in view of Nrula teach the wearable augmented reality apparatus of claim 1 and further teach wherein the processor is operationally coupled to a camera (see for instance, GS, paragraph 60). The motivation to combine GS and Nrula is the same as that which set forth with respect to claim 1.
+Regarding claim 20, GS in view of Nrula teach the wearable augmented reality apparatus of claim 1 and further teach wherein the processor is configured to estimate the position of the wearable augmented reality apparatus based on at least two of the most recent GNSS points (see for instance, GS, paragraphs 36 and 56 and Nrula, paragraph 25-28). The motivation to combine GS and Nrula is the same as that which set forth with respect to claim 1.
+9. Claim(s) 8-9 is/are rejected under 35 U.S.C. 103 as being unpatentable over Gorur Sheshagiri et al. (US PG Publication 2019/0026936, hereinafter, “GS”) in view of Nrula et al. (US
+---
+**Page 11:**
+Application/Control Number: 17/703,271 Page 10 
+Art Unit: 2613
+PG Publication 2019/0353800, hereinafter "Nrula"), as applied to claim 1 above, in further view of Motta et al. (US PG Publication 2018/0082482, hereinafter "Motta").
+Regarding claim 8, GS in view of Nrula teach wearable augmented reality apparatus of claim 1, but do not appear to explicitly mention that the processor is operationally coupled to an infrared sensor.
+In the same art of augmented reality, teaches that an head mounted display is operationally coupled to an infrared sensor, such as a camera, see paragraphs 16 and 27.
+It would have been obvious to one of ordinary skill in the art having the teachings of GS, Nrula, and Motta in front of them before the effective filing date of the claimed invention to incorporate world sensors as taught by Motta into GS’s modified augmented reality system, as having external sensors mounted to an HMD, such as described by Motta was well known at the time of the effective filing date invention and would have yielded predictable results in combination with GS and Nrula.
+The modification of GS and Nrula with Motta would have allowed the processor to be operationally coupled to an infrared sensor.
+The motivation for combining GS and Nrula with Motta would have been to improve the user experience, enhance functionality and to use known sensors on an HMD.
+Regarding claim 9, GS in view of Nrula in further view of Motta teach the wearable augmented reality apparatus of claim 8 and further teach wherein the infrared sensor is operationally coupled to a smart device (see for instance, GS, paragraphs 32 and 37). The motivation to combine GS, Nrula, and Motta is the same as that which set forth with respect to claim 8.
+Conclusion
+10. Any inquiry concerning this communication or earlier communications from the examiner should be directed to MICHAEL J COBB whose telephone number is (571)270-3875. The examiner can normally be reached Monday - Friday, 11am - 7pm ET.
+---
+**Page 12:**
+Application/Control Number: 17/703,271 Page 11 
+Art Unit: 2613
+Examiner interviews are available via telephone, in-person, and video conferencing using a USPTO supplied web-based collaboration tool. To schedule an interview, applicant is encouraged to use the USPTO Automated Interview Request (AIR) at http://www.uspto.gov/interviewpractice.
+If attempts to reach the examiner by telephone are unsuccessful, the examiner’s supervisor, Xiao Wu can be reached on 571-272-7761. The fax phone number for the organization where this application or proceeding is assigned is 571-273-8300.
+Information regarding the status of published or unpublished applications may be obtained from Patent Center. Unpublished application information in Patent Center is available to registered users. To file and manage patent submissions in Patent Center, visit: https://patentcenter.uspto.gov. Visit https://www.uspto.gov/patents/apply/patent-center for more information about Patent Center and https://www.uspto.gov/patents/docx for information about filing in DOCX format. For additional questions, contact the Electronic Business Center (EBC) at 866-217-9197 (toll-free). If you would like assistance from a USPTO Customer Service Representative, call 800-786-9199 (IN USA OR CANADA) or 571-272-1000.
+/MICHAEL J COBB/ 
+Primary Examiner, Art Unit 2613
+---
+**Page 13:**
+Notice of References Cited
+Application/Control No. 17/703,271 
+Examiner MICHAEL J COBB 
+Art Unit: 2613 
+Applicant(s)/Patent Under Reexamination Bhatti et al.
+Date MM-YYYY
+U.S. PATENT DOCUMENTS
+| | Document Number | Date | Name | CPC Classification | US Classification |
+|---|------------------|------|-------|--------------------|-------------------|
+| *A | US-20180082482-A1 | 03-2018 | Motai, Ricardo J. | G06F3/012 | 1/1 |
+| *B | US-20190026936-A1 | 01-2019 | Gorur Sheshagiri, Pushkar | G06F3/034 | 1/1 |
+| *C | US-20190353800-A1 | 11-2019 | NIRULA, Gautam | G01S19/22 | 1/1 |
+| *D | US-20200404128-A1 | 12-2020 | Yerli; Cevat | H04L65/61 | 1/1 |
+| *E | US-20210201588-A1 | 07-2021 | Yerli; Cevat | G06Q50/01 | 1/1 |
+FOREIGN PATENT DOCUMENTS
+| | Document Number | Date | Country | Name | CPC Classification |
+|---|------------------|------|---------|------|--------------------|
+| | | | | | |
+NON-PATENT DOCUMENTS
+| * | Include as applicable: Author, Title Date, Publisher, Edition or Volume, Pertinent Pages |
+|---|----------------------------------------------------------------------------------------|
+| U | Markus Dorn, Julian O. Filwary, Manfred Wieser, "Inertially-Aided RTK Based on Tightly-Coupled Integration Using Low-Cost GNSS Receivers", 2017, IEEE European Navigation Conference, pages 186-197 (Year: 2017) |
+*A copy of this reference is not being furnished with this Office action. (See MPEP § 707.05(a).)
+Dates in MM-YYYY format are publication dates. Classifications may be US or foreign.
+U.S. Patent and Trademark Office 
+PTO-892 (Rev. 01-2001) 
+Notice of References Cited Part of Paper No. 20230323

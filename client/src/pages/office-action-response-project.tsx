@@ -155,7 +155,7 @@ export default function OfficeActionResponseProjectPage() {
             {files.length > 0 && (
               <div className="flex flex-col items-start gap-2">
                 <Button
-                  onClick={() => setLocation(`/office-action-response/${id}/extract`)}
+                  onClick={() => setLocation(`/office-action-response/${id}/summary`)}
                   disabled={!hasReadableFiles}
                   variant="default"
                 >

@@ -21,12 +21,20 @@ export const officeResponseInnovationCoreAspectSchema = z.object({
 });
 export type OfficeResponseInnovationCoreAspect = z.infer<typeof officeResponseInnovationCoreAspectSchema>;
 
+/** Single claim as filed: number (claim index) and full text. */
+export const officeResponseClaimAsFiledSchema = z.object({
+  number: z.number(),
+  text: z.string(),
+});
+export type OfficeResponseClaimAsFiled = z.infer<typeof officeResponseClaimAsFiledSchema>;
+
 export const officeResponseProjects = pgTable("office_response_projects", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().default("Untitled Office Response"),
   extractedPriorArt: jsonb("extracted_prior_art").$type<OfficeResponsePriorArtItem[]>(),
   officeResponseSummary: text("office_response_summary"),
   claimsAsFiled: text("claims_as_filed"),
+  claimsAsFiledList: jsonb("claims_as_filed_list").$type<OfficeResponseClaimAsFiled[]>(),
   commercialApplicationsProducts: text("commercial_applications_products"),
   coreInventionValue: text("core_invention_value"),
   problemStatement: text("problem_statement"),
