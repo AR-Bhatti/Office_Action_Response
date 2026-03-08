@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Plus, FileText, Clock, ChevronRight, Trash2, Sparkles, Pencil, ArrowLeft } from "lucide-react";
+import { Plus, FileText, Clock, ChevronRight, Trash2, FileCheck, Pencil, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -25,9 +25,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { SuggestedPartnerProject } from "@shared/schema";
+import type { OfficeResponseProject } from "@shared/schema";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { useSuggestedPartnersMode } from "@/hooks/use-suggested-partners-mode";
+
+const API_PREFIX = "/api/office-response-projects";
+const BASE_PATH = "/office-action-response";
 
 function formatDate(date: Date | string): string {
   const d = new Date(date);
@@ -38,31 +40,30 @@ function formatDate(date: Date | string): string {
   });
 }
 
-export default function SuggestedPartnersListPage() {
+export default function OfficeActionResponseListPage() {
   const [location, setLocation] = useLocation();
-  const { basePath, apiPrefix, title } = useSuggestedPartnersMode();
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
 
-  const { data: projects, isLoading } = useQuery<SuggestedPartnerProject[]>({
-    queryKey: [apiPrefix],
+  const { data: projects, isLoading } = useQuery<OfficeResponseProject[]>({
+    queryKey: [API_PREFIX],
   });
 
   const createProject = useMutation({
     mutationFn: async (name: string) => {
-      const response = await apiRequest("POST", apiPrefix, {
-        name: name.trim() || "Untitled Suggested Partner",
+      const response = await apiRequest("POST", API_PREFIX, {
+        name: name.trim() || "Untitled Office Response",
       });
       return response.json();
     },
-    onSuccess: (project: SuggestedPartnerProject) => {
-      queryClient.invalidateQueries({ queryKey: [apiPrefix] });
+    onSuccess: (project: OfficeResponseProject) => {
+      queryClient.invalidateQueries({ queryKey: [API_PREFIX] });
       setCreateDialogOpen(false);
       setNewProjectTitle("");
-      setLocation(`${basePath}/${project.id}`);
+      setLocation(`${BASE_PATH}/${project.id}`);
     },
   });
 
@@ -72,30 +73,30 @@ export default function SuggestedPartnersListPage() {
   };
 
   const handleCreateProject = () => {
-    createProject.mutate(newProjectTitle.trim() || "Untitled Suggested Partner");
+    createProject.mutate(newProjectTitle.trim() || "Untitled Office Response");
   };
 
   const updateProject = useMutation({
     mutationFn: async ({ id, name }: { id: number; name: string }) => {
-      await apiRequest("PATCH", `${apiPrefix}/${id}`, { name: name.trim() });
+      await apiRequest("PATCH", `${API_PREFIX}/${id}`, { name: name.trim() });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [apiPrefix] });
+      queryClient.invalidateQueries({ queryKey: [API_PREFIX] });
       setEditingProjectId(null);
     },
   });
 
   const deleteProject = useMutation({
     mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `${apiPrefix}/${id}`);
+      await apiRequest("DELETE", `${API_PREFIX}/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [apiPrefix] });
+      queryClient.invalidateQueries({ queryKey: [API_PREFIX] });
       setDeleteId(null);
     },
   });
 
-  const startEditingTitle = (project: SuggestedPartnerProject, e: React.MouseEvent) => {
+  const startEditingTitle = (project: OfficeResponseProject, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingProjectId(project.id);
     setEditingTitle(project.name || "");
@@ -130,11 +131,11 @@ export default function SuggestedPartnersListPage() {
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-primary-foreground" />
+              <FileCheck className="w-5 h-5 text-primary-foreground" />
             </div>
             <div>
-              <h1 className="text-xl font-bold">{title}</h1>
-              <p className="text-sm text-muted-foreground">Disclosure summary and commercial applications</p>
+              <h1 className="text-xl font-bold">Office Action Response</h1>
+              <p className="text-sm text-muted-foreground">Create and manage office response projects</p>
             </div>
           </div>
           <ThemeToggle />
@@ -144,18 +145,18 @@ export default function SuggestedPartnersListPage() {
       <main className="max-w-5xl mx-auto p-6">
         <div className="flex items-center justify-between gap-4 mb-8">
           <div>
-            <h2 className="text-2xl font-bold">Suggested Partner Projects</h2>
+            <h2 className="text-2xl font-bold">Office Response Projects</h2>
             <p className="text-muted-foreground mt-1">
-              Create projects with disclosure summaries and commercial applications, then run partner-finding prompts.
+              Create a new Office Response project to draft responses to office actions.
             </p>
           </div>
           <Button
             onClick={openCreateDialog}
             disabled={createProject.isPending}
-            data-testid="button-new-suggested-partner"
+            data-testid="button-new-office-response"
           >
             <Plus className="w-4 h-4 mr-2" />
-            New Project
+            New Office Response
           </Button>
         </div>
 
@@ -171,12 +172,8 @@ export default function SuggestedPartnersListPage() {
               <Card
                 key={project.id}
                 className="p-4 hover:bg-muted/50 cursor-pointer transition-all"
-                onClick={() => {
-                  const target = `${basePath}/${project.id}`;
-                  console.log("[SuggestedPartnersList] card click", { projectId: project.id, basePath, target, currentLocation: location });
-                  setLocation(target);
-                }}
-                data-testid={`suggested-partner-card-${project.id}`}
+                onClick={() => setLocation(`${BASE_PATH}/${project.id}`)}
+                data-testid={`office-response-card-${project.id}`}
               >
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -205,7 +202,7 @@ export default function SuggestedPartnersListPage() {
                             onClick={(e) => startEditingTitle(project, e)}
                             title="Click to edit title"
                           >
-                            {project.name || "Untitled Suggested Partner"}
+                            {project.name || "Untitled Office Response"}
                           </h3>
                           <Button
                             size="icon"
@@ -248,17 +245,17 @@ export default function SuggestedPartnersListPage() {
             <div className="w-16 h-16 rounded-full bg-primary/10 mx-auto flex items-center justify-center mb-4">
               <FileText className="w-8 h-8 text-primary" />
             </div>
-            <h3 className="text-xl font-semibold mb-2">No suggested partner projects yet</h3>
+            <h3 className="text-xl font-semibold mb-2">No office response projects yet</h3>
             <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-              Create a project to enter a disclosure summary and commercial applications, then run Gemini, Perplexity, and GPT prompts.
+              Create an Office Response project to start drafting responses to office actions.
             </p>
             <Button
               onClick={openCreateDialog}
               disabled={createProject.isPending}
-              data-testid="button-create-first-suggested-partner"
+              data-testid="button-create-first-office-response"
             >
               <Plus className="w-4 h-4 mr-2" />
-              Create Your First Project
+              Create Your First Office Response
             </Button>
           </Card>
         )}
@@ -266,21 +263,21 @@ export default function SuggestedPartnersListPage() {
         <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>New Suggested Partner Project</DialogTitle>
+              <DialogTitle>New Office Response Project</DialogTitle>
               <DialogDescription>
-                Enter a title for your project. You will then add a disclosure summary and commercial applications.
+                Enter a title for your office response project. You can change it later.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="sp-project-title">Project title</Label>
+                <Label htmlFor="office-response-project-title">Project title</Label>
                 <Input
-                  id="sp-project-title"
-                  placeholder="e.g. IoT Sensor Partnership"
+                  id="office-response-project-title"
+                  placeholder="e.g. OA Response - Application 12345"
                   value={newProjectTitle}
                   onChange={(e) => setNewProjectTitle(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleCreateProject()}
-                  data-testid="input-new-sp-project-title"
+                  data-testid="input-new-office-response-title"
                 />
               </div>
             </div>
@@ -291,7 +288,7 @@ export default function SuggestedPartnersListPage() {
               <Button
                 onClick={handleCreateProject}
                 disabled={createProject.isPending}
-                data-testid="button-create-sp-project-submit"
+                data-testid="button-create-office-response-submit"
               >
                 {createProject.isPending ? "Creating…" : "Create Project"}
               </Button>
@@ -302,9 +299,9 @@ export default function SuggestedPartnersListPage() {
         <AlertDialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this suggested partner project?</AlertDialogTitle>
+              <AlertDialogTitle>Delete this office response project?</AlertDialogTitle>
               <AlertDialogDescription>
-                This action cannot be undone. The disclosure summary and commercial applications will be permanently deleted.
+                This action cannot be undone. All data for this project will be permanently deleted.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

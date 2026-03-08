@@ -49,7 +49,7 @@ class ErrorBoundary extends React.Component<
       message: error.message,
       stack: error.stack,
       url: window.location.href,
-      componentStack: info.componentStack,
+      componentStack: info.componentStack ?? undefined,
     });
   }
 

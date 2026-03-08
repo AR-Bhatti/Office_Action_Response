@@ -4,6 +4,8 @@
  * Uses GOOGLE_API_KEY and @google/genai (no Replit / AI_INTEGRATIONS_* required).
  */
 
+import { openai } from "./utils";
+
 /** Prompt used after Upload Documents: background/problem only, Gemini, temp 0.3. */
 const BACKGROUND_PROBLEM_INSTRUCTION = `Based on "invention" below, public information, and academic / scientific publications explain the background of the problem and challenges with existing approaches. Do not mention the actual invention in your response. Also, do not begin with "The background of the problem." Instead, just start describing the problem. Your response should be a single, concise paragraph. Return the response in English language.`;
 
@@ -12,6 +14,7 @@ const INVENTION_DESCRIPTION_INSTRUCTION = `Based on "invention" below, explain t
 
 /** Timeout and retry for Gemini to avoid long hangs and handle 503 / fetch failures. */
 const GEMINI_TIMEOUT_MS = 120_000; // 2 min for normal calls
+const GEMINI_PDF_EXTRACT_TIMEOUT_MS = 360_000; // 6 min for PDF text extraction
 const GEMINI_WEB_SEARCH_TIMEOUT_MS = 180_000; // 3 min for prior-art (web search is slower)
 const GEMINI_MAX_RETRIES = 3;
 const GEMINI_INITIAL_RETRY_DELAY_MS = 3000;
@@ -28,6 +31,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 function isRetryableGeminiError(err: unknown): boolean {
   if (err instanceof Error) {
     const msg = err.message.toLowerCase();
+    if (msg.includes("timed out") || msg.includes("timeout")) return true;
+    if (msg.includes("no response from gemini")) return true;
     if (msg.includes("fetch failed") || msg.includes("econnreset") || msg.includes("etimedout")) return true;
     if (msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand")) return true;
   }
@@ -87,6 +92,138 @@ async function callGemini(prompt: string, temperature = 0.3): Promise<string> {
     label: "Gemini",
     timeoutMs: GEMINI_TIMEOUT_MS,
   });
+}
+
+/** Call Gemini with a single PDF as inline data (no web search). Used for PDF text extraction when pdf-parse fails. */
+async function callGeminiWithPdfOnce(
+  prompt: string,
+  pdfBase64: string,
+  mimeType: string,
+  temperature: number
+): Promise<string> {
+  const apiKey = process.env.GOOGLE_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "PDF text extraction requires GOOGLE_API_KEY. Get a key at https://aistudio.google.com/apikey and add it to .env"
+    );
+  }
+  const { GoogleGenAI } = await import("@google/genai");
+  const genai = new GoogleGenAI({ apiKey });
+  const response = await genai.models.generateContent({
+    model: "gemini-3-pro-preview",
+    contents: [
+      { text: prompt },
+      { inlineData: { mimeType: mimeType || "application/pdf", data: pdfBase64 } },
+    ],
+    config: { temperature },
+  });
+  let content = response.text?.trim();
+  if (!content) {
+    const cand = response.candidates?.[0];
+    const parts = cand?.content?.parts;
+    if (parts?.length) {
+      const textParts = parts
+        .filter((p: { text?: string }) => p.text)
+        .map((p: { text?: string }) => p.text as string);
+      if (textParts.length) content = textParts.join("\n").trim();
+    }
+  }
+  if (!content) throw new Error("No response from Gemini for PDF text extraction");
+  return content;
+}
+
+const PDF_EXTRACT_PROMPT = `Extract all text from this PDF document. Preserve structure (headings, paragraphs, lists) as much as possible. Output only the extracted text, with no commentary, no markdown formatting, and no "Here is the text" preamble.`;
+
+const OPENAI_PDF_EXTRACT_TIMEOUT_MS = 300_000; // 5 min for long PDFs
+const OPENAI_PDF_EXTRACT_MODEL = "gpt-4o"; // vision + PDF support
+
+/**
+ * Extract text from a PDF using OpenAI Responses API (vision/PDF).
+ * Use extractTextFromPdfWithGemini as fallback when OpenAI is unavailable.
+ */
+export async function extractTextFromPdfWithOpenAI(buffer: Buffer, filename?: string): Promise<string> {
+  const base64 = buffer.toString("base64");
+  const fileData = `data:application/pdf;base64,${base64}`;
+  const response = await withTimeout(
+    (async () => {
+      const res = await openai.responses.create({
+        model: OPENAI_PDF_EXTRACT_MODEL,
+        input: [
+          {
+            role: "user" as const,
+            content: [
+              { type: "input_file" as const, file_data: fileData, filename: filename || "document.pdf" },
+              { type: "input_text" as const, text: PDF_EXTRACT_PROMPT },
+            ],
+          },
+        ],
+      });
+      const text = res.output_text?.trim();
+      if (!text) throw new Error("No response from OpenAI for PDF text extraction");
+      return text;
+    })(),
+    OPENAI_PDF_EXTRACT_TIMEOUT_MS,
+    "PDF text extraction (OpenAI)"
+  );
+  return response;
+}
+
+const GPT41_VERBATIM_SYSTEM = "Extract 100% of the text from this uploaded file (verbatim).";
+const GPT41_VERBATIM_TIMEOUT_MS = 600_000; // 10 min for long PDFs
+
+/**
+ * Extract 100% of text from a PDF using GPT 4.1: system message only, user message is just the file.
+ * Used for debugging / preview. Logs full output to terminal when logToTerminal is true.
+ */
+export async function extractTextFromPdfWithGPT41Verbatim(
+  buffer: Buffer,
+  filename: string,
+  options?: { logToTerminal?: boolean }
+): Promise<string> {
+  const base64 = buffer.toString("base64");
+  const fileData = `data:application/pdf;base64,${base64}`;
+  const res = await withTimeout(
+    (async () => {
+      return await openai.responses.create({
+        model: "gpt-4.1",
+        instructions: GPT41_VERBATIM_SYSTEM,
+        input: [
+          {
+            role: "user" as const,
+            content: [{ type: "input_file" as const, file_data: fileData, filename: filename || "document.pdf" }],
+          },
+        ],
+        temperature: 0.1,
+        max_output_tokens: 32768,
+      });
+    })(),
+    GPT41_VERBATIM_TIMEOUT_MS,
+    "PDF verbatim extraction (GPT-4.1)"
+  );
+  const text = res.output_text?.trim() ?? "";
+  if (options?.logToTerminal !== false) {
+    console.log("\n---------- [GPT-4.1 Verbatim PDF extraction] Full output ----------");
+    console.log(text || "(empty)");
+    console.log("---------- [GPT-4.1 Verbatim PDF extraction] End output ----------\n");
+  }
+  return text;
+}
+
+/**
+ * Extract text from a PDF using Gemini when standard parsing (pdf-parse) fails (e.g. image-based PDF).
+ * Call this at upload time so the stored content is plain text and later steps (e.g. prior-art extraction) are fast.
+ */
+export async function extractTextFromPdfWithGemini(buffer: Buffer, mimeType: string): Promise<string> {
+  const base64 = buffer.toString("base64");
+  return withRetry(
+    () =>
+      withTimeout(
+        callGeminiWithPdfOnce(PDF_EXTRACT_PROMPT, base64, mimeType || "application/pdf", 0.1),
+        GEMINI_PDF_EXTRACT_TIMEOUT_MS,
+        "PDF text extraction (Gemini)"
+      ),
+    { maxRetries: GEMINI_MAX_RETRIES, label: "PDF text extraction", timeoutMs: GEMINI_PDF_EXTRACT_TIMEOUT_MS }
+  );
 }
 
 async function callGeminiWithWebSearchOnce(prompt: string, temperature: number): Promise<string> {
@@ -408,9 +545,9 @@ ${abstractionLadderOutput}`;
 /** Prior art search: single Gemini prompt with Google Search. Model returns narrative + references matrix as JSON; we fetch title/description from Google Patents and link by patent_num. */
 const PRIOR_ART_TASK = `Use web search to find real patent publication numbers. Search ONLY on patents.google.com. Do not use other patent databases or technical sources—only patents.google.com. Then:
 
-Step 1: Conduct an exhaustive, jurisdiction-agnostic prior art search on patents.google.com to find the patents that teach all or most of the core_concepts listed below. Use the invention summary for context. Extract real publication numbers from patents.google.com (e.g. US10123456B2, EP1234567A1, WO2020123456A1). It is very important that you indetify AT LEAST 5 separate patent families.
+Step 1: Conduct an exhaustive, jurisdiction-agnostic prior art search on patents.google.com to find the patents that teach all or most of the core_concepts listed below. Use the invention summary for context. Extract real publication numbers from patents.google.com (e.g. US10123456B2, EP1234567A1, WO2020123456A1). It is very important that you identify AT LEAST 5 separate patent families.
 
-Step 2: Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the core_concepts below. If there is a tie, compare the invention_summary to the similar patent claims and rank the more similar result higher. Again, it is very important that you indetify AT LEAST 5 separate patent families.
+Step 2: Build a list of the MOST similar patent families to the invention (pick a representative patent per family). Define most similar as the patent families that teach the largest number of the core concepts from the core_concepts below. If there is a tie, compare the invention_summary to the similar patent claims and rank the more similar result higher. Again, it is very important that you identify AT LEAST 5 separate patent families.
 
 Step 3: Compile those results in a references_matrix with columns for each of the core concepts and rows for each search result. Each cell should say whether the patent teaches the concept (yes, partially, no) and an explanation. Use the chassis and the problem statement to help inform your assessment.
 

@@ -148,10 +148,22 @@ async function parseDocx(buffer: Buffer): Promise<ParseResult> {
 async function parsePowerPoint(filePath: string): Promise<ParseResult> {
   try {
     const officeparser = await import("officeparser");
-    const parseFunc = officeparser.parseOfficeAsync || (officeparser as any).default?.parseOfficeAsync;
+    const api = officeparser as unknown as {
+      parseOfficeAsync?: (path: string) => Promise<string>;
+      parseOffice?: (path: string) => Promise<unknown>;
+    };
+    const parseFunc = api.parseOfficeAsync;
     
     if (!parseFunc) {
-      throw new Error("parseOfficeAsync not found in officeparser");
+      // Newer officeparser returns AST; try parseOffice and extract text if needed
+      const parseOffice = (officeparser as unknown as { parseOffice?: (path: string) => Promise<unknown> }).parseOffice;
+      if (!parseOffice) throw new Error("parseOfficeAsync/parseOffice not found in officeparser");
+      const result = await parseOffice(filePath);
+      const text = typeof result === "string" ? result : (result && typeof (result as { text?: string }).text === "string" ? (result as { text: string }).text : "");
+      if (!text || text.trim().length === 0) {
+        return { content: "", success: false, error: "PowerPoint presentation appears to be empty or image-only." };
+      }
+      return { content: text, success: true };
     }
     
     const text = await parseFunc(filePath);
