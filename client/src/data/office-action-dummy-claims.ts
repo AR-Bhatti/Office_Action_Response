@@ -117,3 +117,66 @@ Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliqu
 export function getClaimRecommendation(claimNumber: number): ClaimRecommendation {
   return NOFA_CLAIM_RECOMMENDATIONS[claimNumber] ?? DEFAULT_CLAIM_RECOMMENDATION;
 }
+
+/**
+ * Office action outcome for Revision Suggestions pills (ACCEPTED vs REJECTED).
+ * NOFA dummy: no claims were accepted — leave empty so every claim shows REJECTED.
+ * Add claim numbers here to show green ACCEPTED pills for those claims.
+ */
+export const NOFA_CLAIM_ACCEPTED_NUMBERS = new Set<number>([]);
+
+export function isClaimAcceptedInOfficeAction(claimNumber: number): boolean {
+  return NOFA_CLAIM_ACCEPTED_NUMBERS.has(claimNumber);
+}
+
+/**
+ * Revision Suggestions row pill: KEEP (green), MODIFY (yellow), CANCEL (red).
+ * keepBecauseDependentModified: show KEEP with * — claim text stays as-is while a claim it depends on is being modified.
+ */
+export type RecommendationPillInfo = {
+  kind: "keep" | "modify" | "cancel";
+  /** When true, render KEEP with asterisk + tooltip (dependent claim(s) being amended). */
+  keepBecauseDependentModified?: boolean;
+};
+
+const CANCEL_CLAIM_TEXT = "Cancel claim";
+
+/** Claims whose recommendation is to cancel (red pill). */
+const NOFA_PILL_CANCEL = new Set<number>([4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+
+/** Claims whose recommendation is a substantive modify (yellow pill). */
+const NOFA_PILL_MODIFY = new Set<number>([1]);
+
+/**
+ * Claims to keep as-is (green) only because an ancestor is being modified — show KEEP* so it’s obvious while scrolling.
+ * e.g. 2–3, 7–9, 20 depend on 1 (or chain); claim 1 is MODIFY so these stay wording-stable until readdressed.
+ */
+const NOFA_PILL_KEEP_QUALIFIED = new Set<number>([2, 3, 7, 8, 9, 20]);
+
+export function getRecommendationPillInfo(claimNumber: number): RecommendationPillInfo {
+  const rec = getClaimRecommendation(claimNumber);
+  if (rec.recommendedClaim.trim() === CANCEL_CLAIM_TEXT || NOFA_PILL_CANCEL.has(claimNumber)) {
+    return { kind: "cancel" };
+  }
+  if (NOFA_PILL_MODIFY.has(claimNumber)) {
+    return { kind: "modify" };
+  }
+  if (NOFA_PILL_KEEP_QUALIFIED.has(claimNumber)) {
+    return { kind: "keep", keepBecauseDependentModified: true };
+  }
+  // Fallback: non-cancel recommendations default to modify
+  return { kind: "modify" };
+}
+
+/**
+ * Claims the AI has marked as high-value (shown as a pill next to MODIFY/KEEP only — not for CANCEL).
+ * Subset of claims with modify or keep recommendations for demo variety.
+ */
+export const NOFA_HIGH_VALUE_CLAIM_NUMBERS = new Set<number>([1, 7, 8, 20]);
+
+/** True if this claim should show the "High Value" pill (only when recommendation is modify or keep). */
+export function isClaimHighValueForRecommendation(claimNumber: number): boolean {
+  if (!NOFA_HIGH_VALUE_CLAIM_NUMBERS.has(claimNumber)) return false;
+  const pill = getRecommendationPillInfo(claimNumber);
+  return pill.kind === "modify" || pill.kind === "keep";
+}

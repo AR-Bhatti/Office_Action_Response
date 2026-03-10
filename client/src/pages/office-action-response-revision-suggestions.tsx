@@ -17,7 +17,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { OfficeResponseProject, OfficeResponseClaimAsFiled } from "@shared/schema";
-import { NOFA_DUMMY_CLAIMS_AS_FILED_LIST, NOFA_DUMMY_PRIOR_ART, getClaimRecommendation } from "@/data/office-action-dummy-claims";
+import {
+  NOFA_DUMMY_CLAIMS_AS_FILED_LIST,
+  NOFA_DUMMY_PRIOR_ART,
+  getClaimRecommendation,
+  getRecommendationPillInfo,
+  isClaimAcceptedInOfficeAction,
+  isClaimHighValueForRecommendation,
+} from "@/data/office-action-dummy-claims";
 
 /** Claim with stable id so references can point to it; renumbering only changes .number, not .id */
 export type ClaimWithId = { id: string; number: number; text: string };
@@ -791,6 +798,21 @@ export default function OfficeActionResponseRevisionSuggestionsPage() {
                         {isCancelled ? claim.number : displayNum ?? claim.number}.
                       </span>
                       <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        {isClaimAcceptedInOfficeAction(displayNum ?? claim.number) ? (
+                          <span
+                            className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300"
+                            title="Office action outcome"
+                          >
+                            Accepted
+                          </span>
+                        ) : (
+                          <span
+                            className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                            title="Office action outcome"
+                          >
+                            Rejected
+                          </span>
+                        )}
                         <Button
                           type="button"
                           variant="outline"
@@ -842,9 +864,73 @@ export default function OfficeActionResponseRevisionSuggestionsPage() {
                       />
                     </div>
                     <Collapsible className="mt-4 pt-4 border-t border-border">
-                      <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-foreground hover:text-foreground/90">
-                        <ChevronRight className="h-4 w-4 shrink-0 transition-transform data-[state=open]:rotate-90" />
-                        Recommendation
+                      <CollapsibleTrigger className="flex flex-wrap items-center gap-2 w-full text-left text-sm font-medium text-foreground hover:text-foreground/90">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <ChevronRight className="h-4 w-4 shrink-0 transition-transform data-[state=open]:rotate-90" />
+                          Recommendation
+                        </span>
+                        {(() => {
+                          const n = displayNum ?? claim.number;
+                          const pill = getRecommendationPillInfo(n);
+                          const showHighValue =
+                            isClaimHighValueForRecommendation(n);
+                          const highValuePill = showHighValue ? (
+                            <span
+                              className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+                              title="Marked high-value by AI"
+                            >
+                              High Value
+                            </span>
+                          ) : null;
+
+                          if (pill.kind === "cancel") {
+                            return (
+                              <span
+                                className="ml-auto shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                                title="Recommendation: cancel this claim"
+                              >
+                                Cancel
+                              </span>
+                            );
+                          }
+                          if (pill.kind === "modify") {
+                            return (
+                              <div className="ml-auto flex flex-wrap items-center gap-2">
+                                <span
+                                  className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                                  title="Recommendation: amend claim text"
+                                >
+                                  Modify
+                                </span>
+                                {highValuePill}
+                              </div>
+                            );
+                          }
+                          // keep
+                          return (
+                            <div className="ml-auto flex flex-wrap items-center gap-2">
+                              <span
+                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300 ${pill.keepBecauseDependentModified ? "ring-1 ring-green-600/50 dark:ring-green-400/40" : ""}`}
+                                title={
+                                  pill.keepBecauseDependentModified
+                                    ? "Keep claim text as-is for now; a claim this depends on is being modified—revisit after amendment."
+                                    : "Recommendation: keep claim as-is"
+                                }
+                              >
+                                Keep
+                                {pill.keepBecauseDependentModified && (
+                                  <sup className="ml-0.5 font-bold text-green-700 dark:text-green-400" aria-hidden>
+                                    *
+                                  </sup>
+                                )}
+                                {pill.keepBecauseDependentModified && (
+                                  <span className="sr-only">(keep because dependent claim is being modified)</span>
+                                )}
+                              </span>
+                              {highValuePill}
+                            </div>
+                          );
+                        })()}
                       </CollapsibleTrigger>
                       <CollapsibleContent>
                         <div className="pt-3 space-y-3">

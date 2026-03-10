@@ -12,9 +12,13 @@ import type { OfficeResponseProject, OfficeResponsePriorArtItem, OfficeResponseC
 import { NOFA_DUMMY_CLAIMS_AS_FILED_LIST, NOFA_DUMMY_PRIOR_ART } from "@/data/office-action-dummy-claims";
 
 /** Dummy summary (NOFA-based) following the same structure as OFFICE_ACTION_RESPONSE_SUMMARY_SYSTEM prompt. No AI runs. */
-const NOFA_DUMMY_SUMMARY = `**Overview:**
+const NOFA_DUMMY_SUMMARY = `Overview:
 
 This is a non-final Office Action. No claims were accepted; all claims 1–20 are pending and rejected.
+
+- Claims 1–3, 7, and 20 — rejected under 35 U.S.C. § 103 as unpatentable over [Gorur Sheshagiri et al. (GS)](https://patents.google.com/patent/US20190026936A1/en) in view of [Nirula et al.](https://patents.google.com/patent/US20190353800A1/en).
+- Claims 8–9 — rejected under § 103 as unpatentable over [GS](https://patents.google.com/patent/US20190026936A1/en) in view of [Nirula](https://patents.google.com/patent/US20190353800A1/en), as applied to claim 1, in further view of [Motta et al.](https://patents.google.com/patent/US20180082482A1/en).
+- Claims 4–6 and 10–19 — rejected under 35 U.S.C. § 112(b) as indefinite (examiner requests clarification of claim language).
 
 ---
 
@@ -85,15 +89,29 @@ function stripLeadingClaimNumber(text: string): string {
 
 /** Summary with claim-range chunks as clickable links; hash #claims-n1-n2-... opens Claims as Filed and scrolls to first claim. */
 const SUMMARY_WITH_CLAIM_LINKS = NOFA_DUMMY_SUMMARY.replace(
-  "**Claims Rejected:** 1–3, 7, and 20",
-  "**Claims Rejected:** [1–3](#claims-1-2-3), [7](#claims-7), and [20](#claims-20)"
-).replace(
-  "**Claims Rejected:** 8–9",
-  "**Claims Rejected:** [8–9](#claims-8-9)"
-).replace(
-  "**Claims Rejected:** 4–6 and 10–19",
-  "**Claims Rejected:** [4–6](#claims-4-5-6) and [10–19](#claims-10-11-12-13-14-15-16-17-18-19)"
-);
+  "- Claims 1–3, 7, and 20 —",
+  "- [Claims 1–3](#claims-1-2-3), [7](#claims-7), and [20](#claims-20) —"
+)
+  .replace(
+    "- Claims 8–9 —",
+    "- [Claims 8–9](#claims-8-9) —"
+  )
+  .replace(
+    "- Claims 4–6 and 10–19 —",
+    "- [Claims 4–6](#claims-4-5-6) and [10–19](#claims-10-11-12-13-14-15-16-17-18-19) —"
+  )
+  .replace(
+    "**Claims Rejected:** 1–3, 7, and 20",
+    "**Claims Rejected:** [1–3](#claims-1-2-3), [7](#claims-7), and [20](#claims-20)"
+  )
+  .replace(
+    "**Claims Rejected:** 8–9",
+    "**Claims Rejected:** [8–9](#claims-8-9)"
+  )
+  .replace(
+    "**Claims Rejected:** 4–6 and 10–19",
+    "**Claims Rejected:** [4–6](#claims-4-5-6) and [10–19](#claims-10-11-12-13-14-15-16-17-18-19)"
+  );
 
 /** Prose-friendly class for the summary so headings, lists, and links look good. */
 const summaryProseClass =
@@ -254,7 +272,20 @@ export default function OfficeActionResponseSummaryPage() {
               </Card>
             </Collapsible>
 
+            <Card className="p-6 space-y-3">
+              <p className="font-semibold text-foreground">Recommended Response Strategy:</p>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor
+                incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud
+                exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure
+                dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.
+                Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt
+                mollit anim id est laborum.
+              </p>
+            </Card>
+
             <Card className="p-6 space-y-4">
+              <p className="font-semibold text-foreground text-left">Office Action Summary:</p>
               {summary ? (
                 <div className={summaryProseClass}>
                   <div className="mb-1">
